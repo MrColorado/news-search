@@ -57,7 +57,9 @@ flowchart LR
 Feeds are listed in `feeds.yaml`, each with its language and an optional fetch interval (default 5 minutes).
 Every article takes the language of its feed.
 The scheduler keeps them in a Valkey sorted set scored by next fetch time.
-For each due feed it publishes one message to `FETCH` and pushes the score 600 s ahead.
+For each due feed it publishes one job to `FETCH` and pushes the score 600 s ahead.
+`FETCH` keeps at most one pending job per feed: if the previous one is still there, NATS rejects the new one and the scheduler pushes the score ahead all the same.
+A job carries the feed URL, language and interval, so fetchers do not read `feeds.yaml`.
 The fetcher sets the real next fetch time when it is done, so a job that gets lost comes due again when the lease expires.
 
 ## Partitioning

@@ -12,29 +12,29 @@ import (
 	"github.com/MrColorado/news-search/repository"
 )
 
-func TestSchedule(t *testing.T) {
+func TestValkeySchedule(t *testing.T) {
 	ctx := t.Context()
-	schedule := repository.NewSchedule(testutil.Valkey(t))
+	valkey := repository.NewValkey(testutil.Valkey(t))
 	now := time.Now()
 	later := now.Add(time.Hour)
 
 	due := func(at time.Time) []string {
-		ids, err := schedule.Due(ctx, at)
+		ids, err := valkey.DueFeeds(ctx, at)
 		require.NoError(t, err)
 		return ids
 	}
 
-	require.NoError(t, schedule.Sync(ctx, []string{"a", "b"}, now))
+	require.NoError(t, valkey.SyncSchedule(ctx, []string{"a", "b"}, now))
 	assert.ElementsMatch(t, []string{"a", "b"}, due(now), "new feeds are due at once")
 
-	require.NoError(t, schedule.Postpone(ctx, "a", later))
-	require.NoError(t, schedule.Postpone(ctx, "unknown", now))
-	require.NoError(t, schedule.Sync(ctx, []string{"a", "c"}, now))
+	require.NoError(t, valkey.PostponeFeed(ctx, "a", later))
+	require.NoError(t, valkey.PostponeFeed(ctx, "unknown", now))
+	require.NoError(t, valkey.SyncSchedule(ctx, []string{"a", "c"}, now))
 	assert.Equal(t, []string{"c"}, due(now), "b is removed, a keeps its time, unknown is not created")
 	assert.ElementsMatch(t, []string{"a", "c"}, due(later))
 
 	assert.Contains(t, labelsOf(t, prometheus.DefaultGatherer, "test_valkey_response_time_seconds"),
-		map[string]string{"operation": "due", "result": "ok"})
+		map[string]string{"operation": "due_feeds", "result": "ok"})
 }
 
 func labelsOf(t *testing.T, gatherer prometheus.Gatherer, name string) []map[string]string {
