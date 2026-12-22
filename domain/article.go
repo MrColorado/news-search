@@ -28,6 +28,22 @@ type Article struct {
 	FetchedAt   time.Time
 }
 
+// Body falls back to the feed summary when no text was extracted.
+func (a Article) Body() string {
+	if a.Text == "" {
+		return a.Summary
+	}
+	return a.Text
+}
+
+// Date is the publication date, or the fetch time when the feed gave none.
+func (a Article) Date() time.Time {
+	if a.PublishedAt.IsZero() {
+		return a.FetchedAt
+	}
+	return a.PublishedAt
+}
+
 // CanonicalURL drops what varies between two links to the same article.
 func CanonicalURL(rawURL string) (string, error) {
 	parsed, err := url.Parse(rawURL)
