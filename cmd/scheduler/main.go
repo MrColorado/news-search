@@ -22,6 +22,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/MrColorado/news-search/api/admin"
+	"github.com/MrColorado/news-search/internal/config"
+	"github.com/MrColorado/news-search/internal/logging"
 	"github.com/MrColorado/news-search/repository"
 	"github.com/MrColorado/news-search/service"
 )
@@ -33,12 +35,11 @@ const (
 	shutdownTimeout = 5 * time.Second
 	headerTimeout   = 5 * time.Second
 
-	flagNATSURL        = "nats-url"
-	flagValkeyAddr     = "valkey-addr"
-	flagFeedsFile      = "feeds-file"
-	flagAdminAddr      = "admin-addr"
-	flagLogLevel       = "log-level"
-	flagPartitionCount = "partition-count"
+	flagNATSURL    = "nats-url"
+	flagValkeyAddr = "valkey-addr"
+	flagFeedsFile  = "feeds-file"
+	flagAdminAddr  = "admin-addr"
+	flagLogLevel   = "log-level"
 )
 
 type Config struct {
@@ -58,11 +59,11 @@ func main() {
 }
 
 func run() error {
-	config, err := GetConfig()
+	settings, err := GetConfig()
 	if err != nil {
 		return err
 	}
-	logger, err := newLogger(config.LogLevel)
+	logger, err := logging.New(settings.LogLevel)
 	if err != nil {
 		return err
 	}
@@ -71,19 +72,19 @@ func run() error {
 	repository.InitMetrics(namespace)
 	service.InitMetrics(namespace)
 
-	feeds, err := repository.LoadFeeds(config.FeedsFile)
+	feeds, err := repository.LoadFeeds(settings.FeedsFile)
 	if err != nil {
 		return err
 	}
 
-	valkeyClient, err := rueidis.NewClient(rueidis.ClientOption{InitAddress: []string{config.ValkeyAddr}, DisableCache: true})
+	valkeyClient, err := rueidis.NewClient(rueidis.ClientOption{InitAddress: []string{settings.ValkeyAddr}, DisableCache: true})
 	if err != nil {
 		return fmt.Errorf("connect to valkey: %w", err)
 	}
 	defer valkeyClient.Close()
 
 	// The default gives up after a minute and would leave the process running but useless.
-	natsConn, err := nats.Connect(config.NATSURL, nats.Name(namespace), nats.MaxReconnects(-1))
+	natsConn, err := nats.Connect(settings.NATSURL, nats.Name(namespace), nats.MaxReconnects(-1))
 	if err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
@@ -103,9 +104,9 @@ func run() error {
 		return err
 	}
 
-	scheduler := service.NewScheduler(feeds, config.PartitionCount, repository.NewValkey(valkeyClient), natsRepository, logger)
+	scheduler := service.NewScheduler(feeds, settings.PartitionCount, repository.NewValkey(valkeyClient), natsRepository, logger)
 	server := &http.Server{
-		Addr:              config.AdminAddr,
+		Addr:              settings.AdminAddr,
 		ReadHeaderTimeout: headerTimeout,
 		Handler: admin.NewHandler(prometheus.DefaultGatherer, map[string]admin.Check{
 			"valkey": func(ctx context.Context) error {
@@ -130,7 +131,7 @@ func run() error {
 		close(serverErr)
 	})
 	wg.Go(func() { scheduler.Run(ctx) })
-	logger.Info("scheduler started", zap.Int("feeds", len(feeds)), zap.Int("partitions", config.PartitionCount))
+	logger.Info("scheduler started", zap.Int("feeds", len(feeds)), zap.Int("partitions", settings.PartitionCount))
 
 	<-ctx.Done()
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
@@ -150,7 +151,7 @@ func GetConfig() (Config, error) {
 	pflag.String(flagFeedsFile, "feeds.yaml", "feed list")
 	pflag.String(flagAdminAddr, ":9090", "admin server address")
 	pflag.String(flagLogLevel, "info", "log level to use: debug, info, warn, error")
-	pflag.Int(flagPartitionCount, 64, "number of fetch partitions, the same for the fetchers")
+	config.AddPartitionCount(pflag.CommandLine)
 	pflag.Parse()
 
 	viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
@@ -158,22 +159,12 @@ func GetConfig() (Config, error) {
 	if err := viper.BindPFlags(pflag.CommandLine); err != nil {
 		return Config{}, fmt.Errorf("bind flags: %w", err)
 	}
-	var config Config
-	if err := viper.Unmarshal(&config); err != nil {
+	var settings Config
+	if err := viper.Unmarshal(&settings); err != nil {
 		return Config{}, fmt.Errorf("read configuration: %w", err)
 	}
-	if config.PartitionCount < 1 {
-		return Config{}, fmt.Errorf("%s must be at least 1", flagPartitionCount)
+	if err := config.CheckPartitionCount(settings.PartitionCount); err != nil {
+		return Config{}, err
 	}
-	return config, nil
-}
-
-func newLogger(level string) (*zap.Logger, error) {
-	parsed, err := zap.ParseAtomicLevel(level)
-	if err != nil {
-		return nil, fmt.Errorf("parse log level: %w", err)
-	}
-	loggerConfig := zap.NewProductionConfig()
-	loggerConfig.Level = parsed
-	return loggerConfig.Build()
+	return settings, nil
 }
