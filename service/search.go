@@ -11,6 +11,11 @@ type SearchIndex interface {
 	Search(ctx context.Context, query domain.SearchQuery, score func(publishedAt time.Time, relevance float64) float64) ([]domain.SearchResult, error)
 }
 
+// SearchService is what the API needs to answer a search.
+type SearchService interface {
+	Search(ctx context.Context, query domain.SearchQuery) ([]domain.SearchResult, error)
+}
+
 // Search ranks the matches by relevance and freshness.
 type Search struct {
 	index SearchIndex
