@@ -151,6 +151,24 @@ Adding a language changes the index mapping, so the index must be rebuilt.
 
 The two indexers consume independently, so their results can differ for a short while.
 
+## Trying the API
+
+`make up` starts the stack. Give the fetchers a minute or two to collect the first articles, then search either indexer:
+
+| Indexer | Swagger UI | API |
+|---|---|---|
+| `indexer-0` | <http://127.0.0.1:8080/swagger> | `http://127.0.0.1:8080/search` |
+| `indexer-1` | <http://127.0.0.1:8081/swagger> | `http://127.0.0.1:8081/search` |
+
+In Swagger UI, fill `q` and click **Execute**. From a terminal:
+
+```sh
+curl 'http://127.0.0.1:8080/search?q=climate&lang=en&limit=5'
+```
+
+The OpenAPI description is written by hand in `api/swagger/openapi.yaml`, served at `/openapi.yaml`: a change to the API updates it.
+The page loads Swagger UI from a CDN, so the browser needs internet access.
+
 ## Operations
 
 `docker compose` runs one NATS, one Valkey, one scheduler, the fetchers and two indexers, with `restart: unless-stopped`.

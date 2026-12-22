@@ -1,0 +1,58 @@
+openapi: 3.0.3
+info:
+  title: news-search
+  version: "1.0"
+paths:
+  /search:
+    get:
+      summary: Search the articles, ranked by relevance and freshness
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+          example: climate
+        - name: lang
+          in: query
+          description: Every language when omitted.
+          schema: { type: string, enum: [en, fr] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: The matching articles, best first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/Result" }
+        "400":
+          description: Empty q, unknown lang or limit out of range.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: The search failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+components:
+  schemas:
+    Result:
+      type: object
+      properties:
+        title: { type: string }
+        url: { type: string }
+        source: { type: string }
+        lang: { type: string }
+        published_at: { type: string, format: date-time }
+        snippet: { type: string, description: "HTML: matched words in <mark>, the rest escaped." }
+        score: { type: number }
+    Error:
+      type: object
+      properties:
+        error: { type: string }

@@ -23,6 +23,7 @@ import (
 
 	"github.com/MrColorado/news-search/api"
 	"github.com/MrColorado/news-search/api/admin"
+	"github.com/MrColorado/news-search/api/swagger"
 	"github.com/MrColorado/news-search/internal/logging"
 	"github.com/MrColorado/news-search/repository"
 	"github.com/MrColorado/news-search/service"
@@ -100,6 +101,7 @@ func run() error {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	api.SetupSearchController(router, service.NewSearch(index, time.Now), logger)
+	swagger.Setup(router)
 
 	apiServer := &http.Server{Addr: settings.APIAddr, ReadHeaderTimeout: headerTimeout, Handler: router}
 	adminServer := &http.Server{

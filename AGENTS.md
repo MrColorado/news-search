@@ -15,6 +15,7 @@ news-search collects articles from RSS feeds and serves them through `GET /searc
 - `cmd/scheduler`, `cmd/fetcher`, `cmd/indexer`: `main.go` only: settings, wiring, graceful shutdown.
 - `api`: the public HTTP API (`/search`), mounted by the indexer only.
 - `api/admin`: the admin server every binary starts on its own port: `/metrics`, `/debug/pprof/`, `/healthz`, `/readyz`. Never exposed outside compose.
+- `api/swagger`: the OpenAPI description of the search API and a page to try it, mounted by the indexer.
 - `domain`: the business model and its rules, as pure code: depends on no other layer and no technology, tests without fakes or mocks.
 - `repository`: access to any data the application does not compute itself (database, cache, queue, index, external sites). Translates to domain types and never makes a business decision.
 - `service`: use-case orchestration: sequences repository calls and domain rules, decides what to do with each outcome, depends only on interfaces.
