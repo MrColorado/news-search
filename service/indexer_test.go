@@ -37,8 +37,11 @@ func (f *fakeArticles) ArticleStreamCreated(context.Context) (time.Time, error) 
 	return streamCreated, nil
 }
 
-func (f *fakeArticles) ConsumeArticles(_ context.Context, after uint64, _ func(context.Context, []domain.ArticleDelivery) error) error {
+func (f *fakeArticles) ConsumeArticles(_ context.Context, created time.Time, after uint64, _ func(context.Context, []domain.ArticleDelivery) error) error {
 	f.calls = append(f.calls, fmt.Sprintf("consume after %d", after))
+	if !created.Equal(streamCreated) {
+		f.calls = append(f.calls, "wrong stream")
+	}
 	if f.consumed != nil {
 		f.consumed()
 	}

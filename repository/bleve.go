@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/analysis/lang/en"
@@ -143,7 +145,7 @@ func (b *Bleve) Position(context.Context) (domain.StreamPosition, error) {
 func (b *Bleve) Search(ctx context.Context, wanted domain.SearchQuery, score ScoreFunc) (results []domain.SearchResult, err error) {
 	defer observeBleve(operationSearch, time.Now(), &err)
 
-	request := bleve.NewSearchRequestOptions(scoredQuery(wanted, score), wanted.Limit, 0, false)
+	request := bleve.NewSearchRequestOptions(scoredQuery(wanted, b.searchedText(wanted), score), wanted.Limit, 0, false)
 	request.Highlight = bleve.NewHighlightWithStyle(html.Name)
 	request.Fields = []string{urlField, sourceField, langField, publishedField}
 	for _, lang := range wanted.Languages {
@@ -178,15 +180,44 @@ func (b *Bleve) Close() error {
 	return b.index.Close()
 }
 
-func scoredQuery(wanted domain.SearchQuery, score ScoreFunc) query.Query {
+// searchedText is the text to match. A search in several languages loses the stop words of
+// all of them: "the" is rare in French, so it would outweigh the other words.
+func (b *Bleve) searchedText(wanted domain.SearchQuery) string {
+	if len(wanted.Languages) < 2 {
+		return wanted.Text
+	}
+	words := strings.FieldsFunc(wanted.Text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '\'' && r != '’'
+	})
+	var kept []string
+	for _, word := range words {
+		if !b.isStopWord(word, wanted.Languages) {
+			kept = append(kept, word)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+func (b *Bleve) isStopWord(word string, languages []domain.Language) bool {
+	for _, lang := range languages {
+		indexMapping := b.index.Mapping()
+		analyzer := indexMapping.AnalyzerNamed(indexMapping.AnalyzerNameForPath(textField + string(lang)))
+		if len(analyzer.Analyze([]byte(word))) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func scoredQuery(wanted domain.SearchQuery, text string, score ScoreFunc) query.Query {
 	var matches []query.Query
 	for _, lang := range wanted.Languages {
-		title := bleve.NewMatchQuery(wanted.Text)
+		title := bleve.NewMatchQuery(text)
 		title.SetField(titleField + string(lang))
 		title.SetBoost(titleBoost)
-		text := bleve.NewMatchQuery(wanted.Text)
-		text.SetField(textField + string(lang))
-		matches = append(matches, title, text)
+		body := bleve.NewMatchQuery(text)
+		body.SetField(textField + string(lang))
+		matches = append(matches, title, body)
 	}
 	rescore := func(_ context.Context, hit *search.DocumentMatch) (float64, error) {
 		publishedAt, err := publishedAtOf(hit)

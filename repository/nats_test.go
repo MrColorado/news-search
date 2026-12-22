@@ -237,12 +237,16 @@ func TestConsumeArticles(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	created, err := natsRepository.ArticleStreamCreated(ctx)
+	require.NoError(t, err)
+	assert.False(t, created.IsZero())
+
 	// consume reads until count messages arrived, then stops.
 	consume := func(after uint64, count int) []domain.ArticleDelivery {
 		consumeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var got []domain.ArticleDelivery
-		err := natsRepository.ConsumeArticles(consumeCtx, after, func(_ context.Context, deliveries []domain.ArticleDelivery) error {
+		err := natsRepository.ConsumeArticles(consumeCtx, created, after, func(_ context.Context, deliveries []domain.ArticleDelivery) error {
 			got = append(got, deliveries...)
 			if len(got) >= count {
 				cancel()
@@ -267,17 +271,39 @@ func TestConsumeArticles(t *testing.T) {
 
 	failure := errors.New("write failed")
 	calls := 0
-	err := natsRepository.ConsumeArticles(ctx, 0, func(context.Context, []domain.ArticleDelivery) error {
+	err = natsRepository.ConsumeArticles(ctx, created, 0, func(context.Context, []domain.ArticleDelivery) error {
 		calls++
 		return failure
 	})
 	require.ErrorIs(t, err, failure)
 	assert.Equal(t, 1, calls)
 
-	created, err := natsRepository.ArticleStreamCreated(ctx)
-	require.NoError(t, err)
-	assert.False(t, created.IsZero())
 	again, err := natsRepository.ArticleStreamCreated(ctx)
 	require.NoError(t, err)
 	assert.True(t, created.Equal(again))
+}
+
+func TestConsumeArticlesOfARecreatedStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	js := testutil.JetStream(t)
+	natsRepository := repository.NewNATS(js)
+	require.NoError(t, natsRepository.EnsureArticlesStream(ctx))
+	article := domain.Article{ID: "a", Lang: domain.LanguageEN, FetchedAt: time.Now()}
+	require.NoError(t, natsRepository.PublishArticle(ctx, article))
+	require.NoError(t, natsRepository.PublishArticle(ctx, article))
+	created, err := natsRepository.ArticleStreamCreated(ctx)
+	require.NoError(t, err)
+
+	batches := 0
+	err = natsRepository.ConsumeArticles(ctx, created, 0, func(context.Context, []domain.ArticleDelivery) error {
+		batches++
+		// The new stream numbers from 1: its message is behind what was already read.
+		require.NoError(t, js.DeleteStream(ctx, "ARTICLES"))
+		require.NoError(t, natsRepository.EnsureArticlesStream(ctx))
+		return natsRepository.PublishArticle(ctx, article)
+	})
+
+	require.ErrorContains(t, err, "recreated")
+	assert.Equal(t, 1, batches)
 }

@@ -144,7 +144,7 @@ An article without a publication date, or with one after its fetch or before 190
 English (`en`) and French (`fr`) are supported.
 Each language has its own title and text fields (`title_en`, `text_fr`…) with its Bleve analyzer (stemming, stop words), for both indexing and querying.
 With `lang`, only the fields of that language are searched, so only its articles are returned.
-Without it, the same query searches the fields of every language, each with its own analyzer.
+Without it, the same query searches the fields of every language, each with its own analyzer, after dropping the stop words of all of them: `the` is rare in French and would otherwise outweigh the other words. A word that is a stop word in one language, such as the French `son`, is only searched with `lang`.
 
 An unknown language is rejected: at startup in `feeds.yaml`, with a 400 in the API.
 Adding a language changes the index mapping, so the index must be rebuilt.

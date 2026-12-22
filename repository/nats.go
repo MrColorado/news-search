@@ -30,6 +30,10 @@ const (
 	// A batch is what arrived in the time window after its first message.
 	articlesBatchSize = 100
 	articlesBatchWait = time.Second
+	// How often an idle consumption checks that it still reads the same stream.
+	articlesCheckInterval = 5 * time.Second
+	// The ordered consumer reconnects by itself, forever and ignoring the context, unless bounded.
+	articlesResetAttempts = 3
 
 	operationEnsureFetchStream    = "ensure_fetch_stream"
 	operationPublishFetchJob      = "publish_fetch_job"
@@ -252,11 +256,13 @@ func (n *NATS) ArticleStreamCreated(ctx context.Context) (created time.Time, err
 
 // ConsumeArticles hands the messages after the sequence to handle, in order and in batches.
 // Nothing is acked: the caller keeps the position.
-// It returns nil when ctx is done, and the error of handle or of the consumer otherwise.
-func (n *NATS) ConsumeArticles(ctx context.Context, after uint64, handle func(context.Context, []domain.ArticleDelivery) error) error {
+// It returns nil when ctx is done, and an error when handle or the consumer fails, or when the
+// stream is no longer the one created at the given time.
+func (n *NATS) ConsumeArticles(ctx context.Context, created time.Time, after uint64, handle func(context.Context, []domain.ArticleDelivery) error) error {
 	consumer, err := n.js.OrderedConsumer(ctx, articlesStream, jetstream.OrderedConsumerConfig{
-		DeliverPolicy: jetstream.DeliverByStartSequencePolicy,
-		OptStartSeq:   after + 1,
+		DeliverPolicy:    jetstream.DeliverByStartSequencePolicy,
+		OptStartSeq:      after + 1,
+		MaxResetAttempts: articlesResetAttempts,
 	})
 	if err != nil {
 		return fmt.Errorf("create consumer of %s: %w", articlesStream, err)
@@ -275,6 +281,17 @@ func (n *NATS) ConsumeArticles(ctx context.Context, after uint64, handle func(co
 		if err != nil {
 			return fmt.Errorf("read %s: %w", articlesStream, err)
 		}
+		// Checked before the batch is written: a recreated stream has its own sequences.
+		current, err := n.ArticleStreamCreated(ctx)
+		if err != nil {
+			return err
+		}
+		if !current.Equal(created) {
+			return fmt.Errorf("stream %s was recreated", articlesStream)
+		}
+		if len(deliveries) == 0 {
+			continue
+		}
 		if err := handle(ctx, deliveries); err != nil {
 			return err
 		}
@@ -282,12 +299,14 @@ func (n *NATS) ConsumeArticles(ctx context.Context, after uint64, handle func(co
 }
 
 // nextArticles waits for a message, then gathers those that follow it closely.
+// It returns none when no message came within the check interval.
 func nextArticles(ctx context.Context, messages jetstream.MessagesContext) ([]domain.ArticleDelivery, error) {
 	var deliveries []domain.ArticleDelivery
-	waitCtx := ctx
+	waitCtx, cancelIdle := context.WithTimeout(ctx, articlesCheckInterval)
+	defer cancelIdle()
 	for len(deliveries) < articlesBatchSize {
 		message, err := messages.Next(jetstream.NextContext(waitCtx))
-		if errors.Is(err, context.DeadlineExceeded) && len(deliveries) > 0 {
+		if errors.Is(err, context.DeadlineExceeded) {
 			break
 		}
 		if err != nil {

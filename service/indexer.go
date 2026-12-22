@@ -19,7 +19,7 @@ const (
 type ArticleQueue interface {
 	EnsureArticlesStream(ctx context.Context) error
 	ArticleStreamCreated(ctx context.Context) (time.Time, error)
-	ConsumeArticles(ctx context.Context, after uint64, handle func(context.Context, []domain.ArticleDelivery) error) error
+	ConsumeArticles(ctx context.Context, created time.Time, after uint64, handle func(context.Context, []domain.ArticleDelivery) error) error
 }
 
 type ArticleIndex interface {
@@ -72,7 +72,7 @@ func (i *Indexer) consume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return i.queue.ConsumeArticles(ctx, position, func(ctx context.Context, deliveries []domain.ArticleDelivery) error {
+	return i.queue.ConsumeArticles(ctx, created, position, func(ctx context.Context, deliveries []domain.ArticleDelivery) error {
 		return i.handle(ctx, created, deliveries)
 	})
 }

@@ -48,6 +48,8 @@ func TestSearch(t *testing.T) {
 		article("en-football", domain.LanguageEN, "Cup", "A football final.", 0),
 		article("fr-football", domain.LanguageFR, "Coupe", "Une finale de football.", 0),
 		article("old-storm", domain.LanguageEN, "Weather", "A storm hits the coast.", 10*24*time.Hour),
+		article("fr-the", domain.LanguageFR, "The Legend", "Un jeu.", 0),
+		article("en-de", domain.LanguageEN, "Talks", "A de-escalation plan.", 0),
 		article("new-storm", domain.LanguageEN, "Weather", "A storm hits the coast.", 0),
 	)
 
@@ -67,6 +69,9 @@ func TestSearch(t *testing.T) {
 		{name: "limit", text: "storm", limit: 1, want: []string{"new-storm"}},
 		{name: "english stop word", text: "the", lang: domain.LanguageEN},
 		{name: "french stop words", text: "de la", lang: domain.LanguageFR},
+		{name: "english stop word, every language", text: "the"},
+		{name: "french stop words, every language", text: "de la"},
+		{name: "stop word of one language only", text: "the volcano", want: []string{"title-match", "text-match"}},
 		{name: "plus signs", text: "c++"},
 		{name: "unclosed quote", text: `"a -b`},
 		{name: "field syntax", text: "title:x"},
