@@ -76,4 +76,10 @@ func TestArticleFallbacks(t *testing.T) {
 	partial := domain.Article{Summary: "summary", FetchedAt: fetched}
 	assert.Equal(t, "summary", partial.Body())
 	assert.Equal(t, fetched, partial.Date())
+
+	// Feed dates that cannot be true.
+	for _, wrong := range []time.Time{fetched.Add(time.Hour), time.Date(1500, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		article := domain.Article{PublishedAt: wrong, FetchedAt: fetched}
+		assert.Equal(t, fetched, article.Date(), "published %s", wrong)
+	}
 }

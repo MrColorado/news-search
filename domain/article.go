@@ -10,12 +10,14 @@ import (
 	"time"
 )
 
+// A feed date before this year, or after the fetch, is wrong.
+const oldestYear = 1900
+
 // Parameters that only say where the reader comes from. Some sites forbid them in robots.txt.
 var (
 	trackingPrefixes = []string{"utm_", "at_"}
 	trackingNames    = []string{"traffic_source", "fbclid"}
 )
-
 type Article struct {
 	ID          string
 	URL         string
@@ -36,9 +38,9 @@ func (a Article) Body() string {
 	return a.Text
 }
 
-// Date is the publication date, or the fetch time when the feed gave none.
+// Date is the publication date, or the fetch time when the feed gave none or a wrong one.
 func (a Article) Date() time.Time {
-	if a.PublishedAt.IsZero() {
+	if a.PublishedAt.Year() < oldestYear || a.PublishedAt.After(a.FetchedAt) {
 		return a.FetchedAt
 	}
 	return a.PublishedAt

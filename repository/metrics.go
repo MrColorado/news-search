@@ -23,6 +23,7 @@ const (
 var (
 	valkeyResponseTime *prometheus.HistogramVec
 	natsResponseTime   *prometheus.HistogramVec
+	bleveResponseTime  *prometheus.HistogramVec
 	webResponseTime    *prometheus.HistogramVec
 )
 
@@ -40,12 +41,26 @@ func InitMetrics(namespace string) {
 		Name:      "response_time_seconds",
 		Help:      "Duration of the NATS operations.",
 	}, []string{"operation", "result"})
+	bleveResponseTime = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: namespace,
+		Subsystem: "bleve",
+		Name:      "response_time_seconds",
+		Help:      "Duration of the index operations.",
+	}, []string{"operation", "result"})
 	webResponseTime = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Namespace: namespace,
 		Subsystem: "web",
 		Name:      "response_time_seconds",
 		Help:      "Duration of the web requests, without the wait for a slot.",
 	}, []string{"operation", "result"})
+}
+
+func observeBleve(operation string, start time.Time, err *error) {
+	result := resultOK
+	if *err != nil {
+		result = resultError
+	}
+	bleveResponseTime.WithLabelValues(operation, result).Observe(time.Since(start).Seconds())
 }
 
 func observeValkey(operation string, start time.Time, err *error) {
