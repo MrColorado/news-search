@@ -39,6 +39,7 @@ A fetcher refuses to start unless `0 <= FETCHER_INDEX < FETCHER_COUNT <= PARTITI
 - Each partition is worked on one job at a time.
 - It respects `robots.txt`, redirects included, and sends at most 1 request per second per host. Before each request it takes the slot of the host in Valkey (`SET host:<name> NX PX 1000`). The partitions already keep a site on one fetcher, but an article can be on another host than its feed: the slot holds the limit across fetchers and restarts.
 - It only connects to public addresses, so a link in a feed cannot reach Valkey or an admin port.
+- A request times out after 10 s and reads at most 5 MiB. `robots.txt` is cached for 1 h.
 - A job handles at most 20 new articles, so a large feed does not keep its fetcher busy.
 - A feed with many new articles can outlast `AckWait`, so the fetcher sends in-progress acks while it works.
 - The article ID is the SHA-256 of its canonical URL: lowercase host, no fragment, no tracking parameter (`utm_*`, `at_*`, `traffic_source`, `fbclid`). That is also the URL fetched.
@@ -56,6 +57,7 @@ When a job is over, the fetcher sets the next fetch of the feed:
 | A transient failure | in 30 s | no |
 
 Saving them only for a fully handled feed matters: the server would otherwise answer "not modified" and the articles left would never be read.
+They are kept in Valkey (`validators:<feedID>`, 30 days).
 
 ## Write order and failures
 
@@ -80,6 +82,10 @@ An article that leaves its feed before a failed fetch could be retried is missed
 ## Indexing
 
 Bleve does most of the search work: analyzers, BM25, freshness scoring, highlighting, upsert by ID and durable batches.
+
+The API does not wait for NATS: the stream is read in the background and, after a failure, read again 2 s later.
+A message that cannot be decoded, or has no ID, supported language or fetch time, is logged and passed over.
+The creation date of the stream is checked before each batch, and every 5 s when idle.
 
 | Where the read position lives | Trade-off |
 |---|---|
@@ -109,3 +115,7 @@ Without `lang`, the stop words of every language are dropped from the query: `th
 A word that is a stop word in one language only, such as the French `son`, is therefore only searched with `lang`.
 
 Adding a language changes the index mapping, so the index must be rebuilt.
+
+## Query limits
+
+`q` is limited to 200 characters and a search to 2 s. The time of a search grows with the number of words, and Bleve does not watch the deadline while it builds the query, so only a limit on the length bounds it.
