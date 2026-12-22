@@ -191,8 +191,8 @@ func (f *Fetcher) fetchFeed(ctx context.Context, delivery domain.Delivery, logge
 	return f.web.FetchFeed(ctx, delivery.Job.URL, previous)
 }
 
-// handleArticle publishes a new article and only then marks it seen. A page that will never
-// answer is marked seen without being published.
+// handleArticle publishes a new article and only then marks it seen. A refused page leaves the
+// feed summary to publish; one that will never answer is marked seen without being published.
 func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery, pageURL string,
 	article domain.Article, capReached bool, logger *zap.Logger,
 ) (articleState, error) {
@@ -212,6 +212,8 @@ func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery, p
 	f.extend(ctx, delivery, logger)
 	text, err := f.web.FetchPage(ctx, pageURL)
 	switch {
+	case errors.Is(err, domain.ErrRefused):
+		logger.Info("page refused, publishing the feed summary", zap.Error(err))
 	case errors.Is(err, domain.ErrPermanent):
 		logger.Warn("give up on article", zap.Error(err))
 		if err := f.markSeen(ctx, article.ID); err != nil {
@@ -221,8 +223,7 @@ func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery, p
 		return articleHandled, nil
 	case err != nil:
 		return articleSkipped, err
-	}
-	if text == "" {
+	case text == "":
 		logger.Info("no text extracted, publishing the feed summary")
 	}
 	article.Text = text

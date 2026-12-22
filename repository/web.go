@@ -173,6 +173,8 @@ func statusError(status int) error {
 		return domain.ErrNotModified
 	case status == http.StatusRequestTimeout || status == http.StatusTooManyRequests:
 		return fmt.Errorf("status %d", status)
+	case status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusUnavailableForLegalReasons:
+		return fmt.Errorf("%w: status %d", domain.ErrRefused, status)
 	case status >= http.StatusBadRequest && status < http.StatusInternalServerError:
 		return fmt.Errorf("%w: status %d", domain.ErrPermanent, status)
 	default:

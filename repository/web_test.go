@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -158,9 +159,11 @@ func TestFetchPage(t *testing.T) {
 			name:        "disallowed",
 			handler:     reply(http.StatusOK, "text/html", page(sentence)),
 			robots:      reply(http.StatusOK, "text/plain", "User-agent: *\nDisallow: /a"),
-			wantErr:     domain.ErrPermanent,
+			wantErr:     domain.ErrRefused,
 			unrequested: true,
 		},
+		{name: "forbidden", handler: reply(http.StatusForbidden, "text/plain", ""), wantErr: domain.ErrRefused},
+		{name: "gone", handler: reply(http.StatusNotFound, "text/plain", ""), wantErr: domain.ErrPermanent},
 		{
 			name:        "robots.txt unavailable",
 			handler:     reply(http.StatusOK, "text/html", page(sentence)),
@@ -192,6 +195,8 @@ func TestFetchPage(t *testing.T) {
 				assert.NotErrorIs(t, err, domain.ErrPermanent)
 			case tt.wantErr != nil:
 				assert.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorIs(t, err, domain.ErrPermanent)
+				assert.Equal(t, errors.Is(tt.wantErr, domain.ErrRefused), errors.Is(err, domain.ErrRefused))
 			case tt.wantText != "":
 				require.NoError(t, err)
 				assert.Contains(t, text, tt.wantText)

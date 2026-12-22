@@ -93,7 +93,10 @@ func (f *fakeFetch) FetchFeed(context.Context, string, domain.Validators) (domai
 
 func (f *fakeFetch) FetchPage(_ context.Context, url string) (string, error) {
 	f.pages = append(f.pages, url)
-	return "text of " + url, f.pageErrors[url]
+	if err := f.pageErrors[url]; err != nil {
+		return "", err
+	}
+	return "text of " + url, nil
 }
 
 func (f *fakeFetch) delivery() domain.Delivery {
@@ -194,6 +197,14 @@ func TestFetcherHandle(t *testing.T) {
 			setup:     failing(articleURLs(1, 1), gone),
 			wantSaved: true,
 			wantDelay: interval,
+		},
+		{
+			name:          "page refused",
+			urls:          articleURLs(1, 1),
+			setup:         failing(articleURLs(1, 1), fmt.Errorf("%w: 403", domain.ErrRefused)),
+			wantPublished: articleURLs(1, 1),
+			wantSaved:     true,
+			wantDelay:     interval,
 		},
 		{
 			name:      "publish failed",

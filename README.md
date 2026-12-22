@@ -93,7 +93,8 @@ Changing `PARTITION_COUNT` moves sites between partitions: stop the scheduler an
 - A feed with many new articles can outlast `AckWait`, so the fetcher sends in-progress acks while it works.
 - The article ID is the SHA-256 of its canonical URL.
 - If no text can be extracted from a page, the article is published with the title and summary from the feed.
-- A permanent failure (4xx other than 408 and 429, disallowed by `robots.txt`, refused address) is logged and marked `seen`. A transient one is not, and is retried. It does not count towards the 20.
+- A page the site refuses (401, 403, 451, or disallowed by `robots.txt`) is not read: the article is published with the title and summary from the feed.
+- Another permanent failure (other 4xx except 408 and 429, non-public address) is logged and marked `seen`. A transient one is not, and is retried. It does not count towards the 20.
 
 When a job is over, the fetcher sets the next fetch of the feed:
 

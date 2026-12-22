@@ -31,7 +31,7 @@ type robotsCache struct {
 	entries map[string]robotsEntry // by scheme and host
 }
 
-// allowed returns domain.ErrPermanent when robots.txt disallows the URL.
+// allowed returns domain.ErrRefused when robots.txt disallows the URL.
 func (w *Web) allowed(ctx context.Context, target *url.URL) error {
 	origin := target.Scheme + "://" + target.Host
 
@@ -51,7 +51,7 @@ func (w *Web) allowed(ctx context.Context, target *url.URL) error {
 	}
 
 	if entry.rules != nil && !entry.rules.TestAgent(target.RequestURI(), robotsAgent) {
-		return fmt.Errorf("%w: %s is disallowed by robots.txt", domain.ErrPermanent, target)
+		return fmt.Errorf("%w: %s is disallowed by robots.txt", domain.ErrRefused, target)
 	}
 	return nil
 }
