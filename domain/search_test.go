@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ func TestNewSearchQuery(t *testing.T) {
 		{name: "both", text: "ai", limit: domain.MaxSearchLimit, languages: both},
 		{name: "empty text", text: "", limit: 10},
 		{name: "blank text", text: "   ", limit: 10},
+		{name: "longest text", text: strings.Repeat("é", domain.MaxQueryLength), lang: domain.LanguageFR, limit: 10, languages: []domain.Language{domain.LanguageFR}},
+		{name: "text too long", text: strings.Repeat("a", domain.MaxQueryLength+1), limit: 10},
 		{name: "unknown language", text: "ai", lang: "de", limit: 10},
 		{name: "zero limit", text: "ai", limit: 0},
 		{name: "limit too high", text: "ai", limit: 51},

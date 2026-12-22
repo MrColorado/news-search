@@ -10,7 +10,7 @@ paths:
         - name: q
           in: query
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 200 }
           example: climate
         - name: lang
           in: query
@@ -31,7 +31,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Result" }
         "400":
-          description: Empty q, unknown lang or limit out of range.
+          description: Empty or too long q, unknown lang or limit out of range.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

@@ -1,6 +1,6 @@
 # news-search
 
-news-search collects articles from RSS feeds and serves them through `GET /search`. A scheduler publishes due feeds to NATS JetStream, partitioned by site (registrable domain); fetchers apply per-host politeness, extract articles and publish them to a second stream; two indexers each write them to their own full Bleve index and serve search. Shared state (feed schedule, `seen`, last fetch per host) lives in Valkey. How it works is in [README.md](README.md); read it before changing the pipeline.
+news-search collects articles from RSS feeds and serves them through `GET /search`. A scheduler publishes due feeds to NATS JetStream, partitioned by site (registrable domain); fetchers apply per-host politeness, extract articles and publish them to a second stream; two indexers each write them to their own full Bleve index and serve search. Shared state (feed schedule, `seen`, last fetch per host) lives in Valkey. The overview is in [README.md](README.md) and how it works in [docs/design.md](docs/design.md); read both before changing the pipeline.
 
 ## Commands
 
@@ -25,7 +25,7 @@ news-search collects articles from RSS feeds and serves them through `GET /searc
 
 ## Rules
 
-- The README is the source of truth for the architecture. A change to the streams, partitioning, Valkey keys, write order, limits or the search API updates it in the same commit.
+- `docs/design.md` is the source of truth for the architecture, and the README keeps the overview. A change to the streams, partitioning, Valkey keys, write order, limits or the search API updates them in the same commit.
 - The write path must give duplicates, never losses. A change on it says how it behaves on redelivery and on replay. Invariants: ack only after the work is durably done; mark `seen` only after the article is published to `ARTICLES`; the indexer upserts by ID and moves its read position in the same write as the articles; a site is fetched by one fetcher only, at most once per politeness delay.
 - Functions and constructors take interfaces, not concrete types, and return concrete types ("accept interfaces, return structs"). Interfaces are small and declared where they are used (in `service/`), not next to their implementation in `repository/`.
 - Tests under `repository/` use the real components through `internal/testutil`. Tests under `service/` use hand-written in-memory fakes of the repository interfaces, not generated mocks.

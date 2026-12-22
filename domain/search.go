@@ -5,11 +5,15 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	DefaultSearchLimit = 10
 	MaxSearchLimit     = 50
+	// In characters. The time of a search grows with its words, and Bleve cannot be stopped
+	// while it builds the query.
+	MaxQueryLength = 200
 
 	freshnessHalfLife = 48 * time.Hour
 	// An old article keeps this share of its relevance.
@@ -49,6 +53,9 @@ type StreamPosition struct {
 func NewSearchQuery(text string, lang Language, limit int) (SearchQuery, error) {
 	if strings.TrimSpace(text) == "" {
 		return SearchQuery{}, fmt.Errorf("%w: empty text", ErrInvalidQuery)
+	}
+	if utf8.RuneCountInString(text) > MaxQueryLength {
+		return SearchQuery{}, fmt.Errorf("%w: text longer than %d characters", ErrInvalidQuery, MaxQueryLength)
 	}
 	var languages []Language
 	switch lang {

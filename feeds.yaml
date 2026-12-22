@@ -17,6 +17,35 @@ feeds:
   - { name: "France 24 - Français", lang: fr, url: "https://www.france24.com/fr/rss" }
   - { name: "The Conversation - France", lang: fr, url: "https://theconversation.com/fr/articles.atom" }
   - { name: "Le Monde Informatique", lang: fr, url: "https://www.lemondeinformatique.fr/flux-rss/thematique/toutes-les-actualites/rss.xml" }
+  - { name: "RFI - À la une", lang: fr, url: "https://www.rfi.fr/fr/rss" }
+  - { name: "L'Express - À la une", lang: fr, url: "https://www.lexpress.fr/arc/outboundfeeds/rss/alaune.xml" }
+  - { name: "La Croix", lang: fr, url: "https://www.la-croix.com/feeds/rss/site.xml" }
+  - { name: "Sud Ouest", lang: fr, url: "https://www.sudouest.fr/rss.xml" }
+  - { name: "La Dépêche", lang: fr, url: "https://www.ladepeche.fr/rss.xml" }
+  - { name: "Midi Libre", lang: fr, url: "https://www.midilibre.fr/rss.xml" }
+  - { name: "actu.fr", lang: fr, url: "https://actu.fr/rss.xml" }
+  - { name: "France Bleu - À la une", lang: fr, url: "https://www.francebleu.fr/rss/a-la-une.xml" }
+  - { name: "France Culture", lang: fr, url: "https://www.radiofrance.fr/franceculture/rss" }
+  - { name: "Le HuffPost", lang: fr, url: "https://www.huffingtonpost.fr/rss/all_headline.xml" }
+  - { name: "Slate.fr", lang: fr, url: "https://www.slate.fr/rss.xml" }
+  - { name: "Challenges", lang: fr, url: "https://www.challenges.fr/rss.xml" }
+  - { name: "Euronews - Français", lang: fr, url: "https://fr.euronews.com/rss" }
+  - { name: "Radio-Canada", lang: fr, url: "https://ici.radio-canada.ca/rss/4159" }
+  - { name: "Le Devoir", lang: fr, url: "https://www.ledevoir.com/rss/manchettes.xml" }
+  - { name: "La Presse - Actualités", lang: fr, url: "https://www.lapresse.ca/actualites/rss" }
+  - { name: "Le Temps", lang: fr, url: "https://www.letemps.ch/articles.rss" }
+  - { name: "Jeune Afrique", lang: fr, url: "https://www.jeuneafrique.com/feed/" }
+  - { name: "Numerama", lang: fr, url: "https://www.numerama.com/feed/" }
+  - { name: "01net", lang: fr, url: "https://www.01net.com/feed/" }
+  - { name: "Clubic", lang: fr, url: "https://www.clubic.com/feed/rss" }
+  - { name: "Next", lang: fr, url: "https://next.ink/feed/" }
+  - { name: "ZDNet France", lang: fr, url: "https://www.zdnet.fr/feeds/rss/actualites/" }
+  - { name: "Frandroid", lang: fr, url: "https://www.frandroid.com/feed" }
+  - { name: "Les Numériques", lang: fr, url: "https://www.lesnumeriques.com/rss.xml" }
+  - { name: "LinuxFr.org", lang: fr, url: "https://linuxfr.org/news.atom" }
+  - { name: "Futura", lang: fr, url: "https://www.futura-sciences.com/rss/actualites.xml" }
+  - { name: "Sciences et Avenir", lang: fr, url: "https://www.sciencesetavenir.fr/rss.xml" }
+  - { name: "RMC Sport", lang: fr, url: "https://rmcsport.bfmtv.com/rss/fil-sport/" }
   - { name: "BBC News - Top stories", lang: en, url: "https://feeds.bbci.co.uk/news/rss.xml" }
   - { name: "BBC News - World", lang: en, url: "https://feeds.bbci.co.uk/news/world/rss.xml" }
   - { name: "BBC News - Europe", lang: en, url: "https://feeds.bbci.co.uk/news/world/europe/rss.xml" }
@@ -44,3 +73,43 @@ feeds:
   - { name: "Ars Technica - AI", lang: en, url: "https://arstechnica.com/ai/feed/" }
   - { name: "NASA - News releases", lang: en, url: "https://www.nasa.gov/news-release/feed/" }
   - { name: "Phys.org", lang: en, url: "https://phys.org/rss-feed/" }
+  - { name: "ABC News - Top stories", lang: en, url: "https://abcnews.go.com/abcnews/topstories" }
+  - { name: "NBC News", lang: en, url: "https://feeds.nbcnews.com/nbcnews/public/news" }
+  - { name: "PBS NewsHour", lang: en, url: "https://www.pbs.org/newshour/feeds/rss/headlines" }
+  - { name: "CBC - Top stories", lang: en, url: "https://www.cbc.ca/webfeed/rss/rss-topstories" }
+  - { name: "ABC News Australia", lang: en, url: "https://www.abc.net.au/news/feed/51120/rss.xml" }
+  - { name: "RTÉ News", lang: en, url: "https://www.rte.ie/feeds/rss/?index=/news/" }
+  - { name: "The Irish Times", lang: en, url: "https://www.irishtimes.com/arc/outboundfeeds/rss/" }
+  - { name: "The Independent - World", lang: en, url: "https://www.independent.co.uk/news/world/rss" }
+  - { name: "The Hindu - International", lang: en, url: "https://www.thehindu.com/news/international/feeder/default.rss" }
+  - { name: "The Indian Express - World", lang: en, url: "https://indianexpress.com/section/world/feed/" }
+  - { name: "The Straits Times - World", lang: en, url: "https://www.straitstimes.com/news/world/rss.xml" }
+  - { name: "AllAfrica", lang: en, url: "https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf" }
+  - { name: "Africanews", lang: en, url: "https://www.africanews.com/feed/rss" }
+  - { name: "The Kyiv Independent", lang: en, url: "https://kyivindependent.com/news-archive/rss/" }
+  - { name: "Middle East Eye", lang: en, url: "https://www.middleeasteye.net/rss" }
+  - { name: "ProPublica", lang: en, url: "https://www.propublica.org/feeds/propublica/main" }
+  - { name: "The Intercept", lang: en, url: "https://theintercept.com/feed/?rss" }
+  - { name: "Global Voices", lang: en, url: "https://globalvoices.org/feed/" }
+  - { name: "Vox", lang: en, url: "https://www.vox.com/rss/index.xml" }
+  - { name: "CNBC - Top news", lang: en, url: "https://www.cnbc.com/id/100003114/device/rss/rss.html" }
+  - { name: "Fortune", lang: en, url: "https://fortune.com/feed/" }
+  - { name: "Wired", lang: en, url: "https://www.wired.com/feed/rss" }
+  - { name: "Engadget", lang: en, url: "https://www.engadget.com/rss.xml" }
+  - { name: "ZDNet", lang: en, url: "https://www.zdnet.com/news/rss.xml" }
+  - { name: "MIT Technology Review", lang: en, url: "https://www.technologyreview.com/feed/" }
+  - { name: "BleepingComputer", lang: en, url: "https://www.bleepingcomputer.com/feed/" }
+  - { name: "Krebs on Security", lang: en, url: "https://krebsonsecurity.com/feed/" }
+  - { name: "InfoQ", lang: en, url: "https://www.infoq.com/feed/" }
+  - { name: "The New Stack", lang: en, url: "https://thenewstack.io/feed/" }
+  - { name: "ScienceDaily", lang: en, url: "https://www.sciencedaily.com/rss/all.xml" }
+  - { name: "Nature", lang: en, url: "https://www.nature.com/nature.rss" }
+  - { name: "Quanta Magazine", lang: en, url: "https://www.quantamagazine.org/feed/" }
+  - { name: "Space.com", lang: en, url: "https://www.space.com/feeds/all" }
+  - { name: "SpaceNews", lang: en, url: "https://spacenews.com/feed/" }
+  - { name: "Grist", lang: en, url: "https://grist.org/feed/" }
+  - { name: "Inside Climate News", lang: en, url: "https://insideclimatenews.org/feed/" }
+  - { name: "Carbon Brief", lang: en, url: "https://www.carbonbrief.org/feed/" }
+  - { name: "STAT News", lang: en, url: "https://www.statnews.com/feed/" }
+  - { name: "ESPN", lang: en, url: "https://www.espn.com/espn/rss/news" }
+  - { name: "Sky Sports - News", lang: en, url: "https://www.skysports.com/rss/12040" }
