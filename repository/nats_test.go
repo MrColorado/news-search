@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -203,4 +204,80 @@ func TestNATSConsumeFetchJobs(t *testing.T) {
 	case <-time.After(wait):
 		require.FailNow(t, "still consuming after cancel")
 	}
+}
+
+func TestConsumeArticles(t *testing.T) {
+	ctx := t.Context()
+	js := testutil.JetStream(t)
+	natsRepository := repository.NewNATS(js)
+	require.NoError(t, natsRepository.EnsureArticlesStream(ctx))
+
+	fetched := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
+	full := domain.Article{
+		ID:          "a",
+		URL:         "https://news.test/a",
+		Title:       "Title",
+		Summary:     "Summary",
+		Text:        "Text",
+		Source:      "Source",
+		Lang:        domain.LanguageEN,
+		PublishedAt: fetched.Add(-time.Hour),
+		FetchedAt:   fetched,
+	}
+	undated := domain.Article{ID: "b", Lang: domain.LanguageFR, FetchedAt: fetched}
+	require.NoError(t, natsRepository.PublishArticle(ctx, full))
+	require.NoError(t, natsRepository.PublishArticle(ctx, undated))
+	for _, raw := range []string{
+		"not json",
+		`{"lang":"en","fetched_at":"2026-12-01T11:00:00Z"}`,
+		`{"id":"c","lang":"de","fetched_at":"2026-12-01T11:00:00Z"}`,
+		`{"id":"d","lang":"en"}`,
+	} {
+		_, err := js.Publish(ctx, "articles", []byte(raw))
+		require.NoError(t, err)
+	}
+
+	// consume reads until count messages arrived, then stops.
+	consume := func(after uint64, count int) []domain.ArticleDelivery {
+		consumeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var got []domain.ArticleDelivery
+		err := natsRepository.ConsumeArticles(consumeCtx, after, func(_ context.Context, deliveries []domain.ArticleDelivery) error {
+			got = append(got, deliveries...)
+			if len(got) >= count {
+				cancel()
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		require.Len(t, got, count)
+		return got
+	}
+
+	all := consume(0, 6)
+	for i, delivery := range all {
+		assert.Equal(t, uint64(i+1), delivery.Sequence)
+		assert.Equal(t, i >= 2, delivery.Invalid != nil, "message %d", i+1)
+	}
+	assert.Equal(t, full, all[0].Article)
+	assert.Equal(t, undated, all[1].Article)
+
+	assert.Len(t, consume(0, 6), 6, "reading consumes nothing")
+	assert.Equal(t, uint64(2), consume(1, 5)[0].Sequence)
+
+	failure := errors.New("write failed")
+	calls := 0
+	err := natsRepository.ConsumeArticles(ctx, 0, func(context.Context, []domain.ArticleDelivery) error {
+		calls++
+		return failure
+	})
+	require.ErrorIs(t, err, failure)
+	assert.Equal(t, 1, calls)
+
+	created, err := natsRepository.ArticleStreamCreated(ctx)
+	require.NoError(t, err)
+	assert.False(t, created.IsZero())
+	again, err := natsRepository.ArticleStreamCreated(ctx)
+	require.NoError(t, err)
+	assert.True(t, created.Equal(again))
 }

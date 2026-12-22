@@ -27,10 +27,15 @@ const (
 	articlesMaxAge   = 30 * 24 * time.Hour
 	articlesMaxBytes = 1 << 30
 
+	// A batch is what arrived in the time window after its first message.
+	articlesBatchSize = 100
+	articlesBatchWait = time.Second
+
 	operationEnsureFetchStream    = "ensure_fetch_stream"
 	operationPublishFetchJob      = "publish_fetch_job"
 	operationEnsureArticlesStream = "ensure_articles_stream"
 	operationPublishArticle       = "publish_article"
+	operationArticleStreamCreated = "article_stream_created"
 
 	// The code is shared by every store failure, so the description has to be checked too.
 	storeFailedCode        jetstream.ErrorCode = 10077
@@ -232,4 +237,108 @@ func deliveryOf(message jetstream.Msg) domain.Delivery {
 		Interval: time.Duration(job.IntervalSeconds) * time.Second,
 	}
 	return delivery
+}
+
+// ArticleStreamCreated tells streams apart: a recreated one numbers its messages from 1 again.
+func (n *NATS) ArticleStreamCreated(ctx context.Context) (created time.Time, err error) {
+	defer observeNATS(operationArticleStreamCreated, time.Now(), &err)
+
+	stream, err := n.js.Stream(ctx, articlesStream)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("get stream %s: %w", articlesStream, err)
+	}
+	return stream.CachedInfo().Created, nil
+}
+
+// ConsumeArticles hands the messages after the sequence to handle, in order and in batches.
+// Nothing is acked: the caller keeps the position.
+// It returns nil when ctx is done, and the error of handle or of the consumer otherwise.
+func (n *NATS) ConsumeArticles(ctx context.Context, after uint64, handle func(context.Context, []domain.ArticleDelivery) error) error {
+	consumer, err := n.js.OrderedConsumer(ctx, articlesStream, jetstream.OrderedConsumerConfig{
+		DeliverPolicy: jetstream.DeliverByStartSequencePolicy,
+		OptStartSeq:   after + 1,
+	})
+	if err != nil {
+		return fmt.Errorf("create consumer of %s: %w", articlesStream, err)
+	}
+	messages, err := consumer.Messages()
+	if err != nil {
+		return fmt.Errorf("consume %s: %w", articlesStream, err)
+	}
+	defer messages.Stop()
+
+	for {
+		deliveries, err := nextArticles(ctx, messages)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", articlesStream, err)
+		}
+		if err := handle(ctx, deliveries); err != nil {
+			return err
+		}
+	}
+}
+
+// nextArticles waits for a message, then gathers those that follow it closely.
+func nextArticles(ctx context.Context, messages jetstream.MessagesContext) ([]domain.ArticleDelivery, error) {
+	var deliveries []domain.ArticleDelivery
+	waitCtx := ctx
+	for len(deliveries) < articlesBatchSize {
+		message, err := messages.Next(jetstream.NextContext(waitCtx))
+		if errors.Is(err, context.DeadlineExceeded) && len(deliveries) > 0 {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		delivery, err := articleDeliveryOf(message)
+		if err != nil {
+			return nil, err
+		}
+		deliveries = append(deliveries, delivery)
+		if len(deliveries) == 1 {
+			var cancel context.CancelFunc
+			waitCtx, cancel = context.WithTimeout(ctx, articlesBatchWait)
+			defer cancel()
+		}
+	}
+	return deliveries, nil
+}
+
+func articleDeliveryOf(message jetstream.Msg) (domain.ArticleDelivery, error) {
+	metadata, err := message.Metadata()
+	if err != nil {
+		return domain.ArticleDelivery{}, fmt.Errorf("metadata of a message on %s: %w", message.Subject(), err)
+	}
+	delivery := domain.ArticleDelivery{Sequence: metadata.Sequence.Stream}
+
+	var article articleMessage
+	if err := json.Unmarshal(message.Data(), &article); err != nil {
+		delivery.Invalid = fmt.Errorf("decode article: %w", err)
+		return delivery, nil
+	}
+	lang := domain.Language(article.Lang)
+	switch {
+	case article.ID == "":
+		delivery.Invalid = errors.New("article without an id")
+	case lang != domain.LanguageEN && lang != domain.LanguageFR:
+		delivery.Invalid = fmt.Errorf("article %s: unsupported language %q", article.ID, article.Lang)
+	case article.FetchedAt.IsZero():
+		delivery.Invalid = fmt.Errorf("article %s: no fetch time", article.ID)
+	default:
+		delivery.Article = domain.Article{
+			ID:          article.ID,
+			URL:         article.URL,
+			Title:       article.Title,
+			Summary:     article.Summary,
+			Text:        article.Text,
+			Source:      article.Source,
+			Lang:        lang,
+			PublishedAt: article.PublishedAt,
+			FetchedAt:   article.FetchedAt,
+		}
+	}
+	return delivery, nil
 }
