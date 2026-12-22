@@ -18,6 +18,7 @@ var (
 	trackingPrefixes = []string{"utm_", "at_"}
 	trackingNames    = []string{"traffic_source", "fbclid"}
 )
+
 type Article struct {
 	ID          string
 	URL         string
