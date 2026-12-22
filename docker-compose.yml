@@ -53,6 +53,38 @@ services:
       retries: 15
     restart: unless-stopped
 
+  fetcher-0: &fetcher
+    build:
+      context: .
+      args:
+        SERVICE: fetcher
+    environment:
+      - NATS_URL=nats://nats:4222
+      - VALKEY_ADDR=valkey:6379
+      - PARTITION_COUNT
+      - FETCHER_COUNT=2
+      - FETCHER_INDEX=0
+    depends_on:
+      nats:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
+
+  fetcher-1:
+    <<: *fetcher
+    environment:
+      - NATS_URL=nats://nats:4222
+      - VALKEY_ADDR=valkey:6379
+      - PARTITION_COUNT
+      - FETCHER_COUNT=2
+      - FETCHER_INDEX=1
+
 volumes:
   nats-data:
   valkey-data:

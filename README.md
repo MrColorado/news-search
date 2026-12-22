@@ -24,7 +24,7 @@ flowchart LR
   subgraph valkey["Valkey (AOF, volume)"]
     schedule[("schedule: sorted set of feeds")]
     seen[("seen:id, SET NX EX 30d")]
-    hostlast[("host:last fetch time")]
+    hostlast[("host:name, request slot, 1 s")]
   end
 
   subgraph nats["NATS JetStream: FETCH WorkQueue, ARTICLES Limits 30 days, DiscardNew, bounded, file storage"]
@@ -40,7 +40,7 @@ flowchart LR
 
   scheduler["scheduler"] -- "due feeds, 600 s lease" --> FETCH
   scheduler <--> schedule
-  FETCH -- "consumers fetch-pN, AckWait 60s, MaxAckPending 16" --> fetcher["fetchers x N: robots.txt, 1 req/s per host"]
+  FETCH -- "consumers fetch-pN, AckWait 60s, MaxAckPending 1" --> fetcher["fetchers x N: robots.txt, 1 req/s per host"]
   fetcher -- "conditional GET, article pages" --> sites
   fetcher -- "1. publish, wait for ack" --> ARTICLES
   fetcher -- "2. then SET seen" --> seen
@@ -86,17 +86,30 @@ Changing `PARTITION_COUNT` moves sites between partitions: stop the scheduler an
 ## Fetching
 
 - The fetcher reads the feed with a conditional GET, then the page of each article not yet `seen`.
-- It respects `robots.txt` and sends at most 1 request per second per host. The last fetch time is kept in Valkey, so a restart or a reassignment keeps the delay.
+- Each partition is worked on one job at a time.
+- It respects `robots.txt` and sends at most 1 request per second per host. Before each request it takes the slot of the host in Valkey (`SET host:<name> NX PX 1000`). The partitions already keep a site on one fetcher, but an article can be on another host than its feed: the slot holds the limit across fetchers and restarts.
+- It only connects to public addresses, so a link in a feed cannot reach Valkey or an admin port.
+- A job handles at most 20 new articles, so a large feed does not keep its fetcher busy.
 - A feed with many new articles can outlast `AckWait`, so the fetcher sends in-progress acks while it works.
 - The article ID is the SHA-256 of its canonical URL.
 - If no text can be extracted from a page, the article is published with the title and summary from the feed.
-- A permanent failure (4xx, disallowed by `robots.txt`) is logged and marked `seen`. A transient one is not, and is retried at the next fetch of the feed.
+- A permanent failure (4xx other than 408 and 429, disallowed by `robots.txt`, refused address) is logged and marked `seen`. A transient one is not, and is retried. It does not count towards the 20.
+
+When a job is over, the fetcher sets the next fetch of the feed:
+
+| Outcome | Next fetch | `ETag` / `Last-Modified` saved |
+|---|---|---|
+| Every article handled | after the feed interval | yes |
+| New articles left over | now | no |
+| A transient failure | in 30 s | no |
+
+Saving them only for a fully handled feed matters: the server would otherwise answer "not modified" and the articles left would never be read.
 
 ## Write order and failure behaviour
 
 1. The fetcher publishes the article to `ARTICLES` and waits for the ack.
 2. It then sets `seen:<id>`.
-3. It acks the `FETCH` message once every article of the feed has been handled.
+3. Once the job is over, it saves the validators of the feed, acks the `FETCH` message, then sets the next fetch time. The ack comes first: while the job is pending, the scheduler would push the feed 600 s ahead. A failed article does not hold the job back, the schedule brings the feed again.
 4. An indexer acks an article only after its batch is written to the index.
 
 | Failure | Effect |
