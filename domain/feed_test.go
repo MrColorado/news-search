@@ -68,3 +68,33 @@ func TestNewFeed(t *testing.T) {
 		})
 	}
 }
+
+func TestPartitions(t *testing.T) {
+	tests := []struct {
+		name           string
+		index          int
+		count          int
+		partitionCount int
+		want           []int
+	}{
+		{name: "first of two", index: 0, count: 2, partitionCount: 4, want: []int{0, 2}},
+		{name: "second of two", index: 1, count: 2, partitionCount: 4, want: []int{1, 3}},
+		{name: "negative index", index: -1, count: 2, partitionCount: 4},
+		{name: "index out of range", index: 2, count: 2, partitionCount: 4},
+		{name: "more fetchers than partitions", index: 0, count: 5, partitionCount: 4},
+		{name: "no fetcher", index: 0, count: 0, partitionCount: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := domain.Partitions(tt.index, tt.count, tt.partitionCount)
+
+			if tt.want == nil {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

@@ -66,6 +66,19 @@ func NewFeed(name string, rawURL string, lang Language, interval time.Duration) 
 	}, nil
 }
 
+// Partitions returns the partitions of fetcher index out of count.
+func Partitions(index int, count int, partitionCount int) ([]int, error) {
+	if index < 0 || index >= count || count > partitionCount {
+		return nil, fmt.Errorf("invalid assignment: need 0 <= index (%d) < fetcher count (%d) <= partition count (%d)",
+			index, count, partitionCount)
+	}
+	var partitions []int
+	for partition := index; partition < partitionCount; partition += count {
+		partitions = append(partitions, partition)
+	}
+	return partitions, nil
+}
+
 func registrableDomain(rawURL string) (string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
