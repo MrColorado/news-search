@@ -92,7 +92,7 @@ func (o JobOutcome) NextDelay(interval time.Duration) time.Duration // unknown v
 func Partitions(index int, count int, partitionCount int) ([]int, error)
 func IsPublicAddress(addr netip.Addr) bool
 
-var ErrNotFound, ErrNotModified, ErrPermanent error
+var ErrNotModified, ErrPermanent error
 ```
 
 - [ ] **Step 1: Write the failing tests**, one table each:
@@ -121,14 +121,14 @@ var ErrNotFound, ErrNotModified, ErrPermanent error
 ```go
 func (v *Valkey) IsSeen(ctx context.Context, articleID string) (bool, error)
 func (v *Valkey) MarkSeen(ctx context.Context, articleID string) error // already marked is not an error
-func (v *Valkey) Validators(ctx context.Context, feedID string) (domain.Validators, error) // domain.ErrNotFound
+func (v *Valkey) Validators(ctx context.Context, feedID string) (domain.Validators, error) // empty when there are none
 func (v *Valkey) SaveValidators(ctx context.Context, feedID string, validators domain.Validators) error
 func (v *Valkey) ReserveHost(ctx context.Context, host string) (bool, error) // SET host:<host> 1 NX PX 1000
 ```
 
 - [ ] **Step 1: Write the failing test** `TestFetchState`, one scenario:
   - `IsSeen("a")` false, `MarkSeen("a")` twice without error, `IsSeen("a")` true.
-  - `Validators("f")` is `ErrNotFound`; after `SaveValidators`, both fields come back.
+  - `Validators("f")` is empty; after `SaveValidators`, both fields come back.
   - `ReserveHost("h")` true, then false; `ReserveHost("other")` true; `assert.Eventually` `ReserveHost("h")` true again within 2 s.
 - [ ] **Step 2:** Run `go test ./repository/ -run TestFetchState` — expected: FAIL.
 - [ ] **Step 3:** Implement. Validators are one JSON string. A `SET NX` that does not set returns a Redis nil (`rueidis.IsRedisNil`). Each operation is observed like the existing ones.
@@ -233,7 +233,7 @@ func (f *Fetcher) handle(ctx context.Context, delivery domain.Delivery)
 
 `handle`:
 1. `Invalid`: log, `Drop`, return.
-2. Read the validators (`ErrNotFound` is empty ones), fetch the feed. `ErrNotModified` or `ErrPermanent` leaves no article to handle; another error is one transient failure.
+2. Read the validators, fetch the feed. `ErrNotModified` or `ErrPermanent` leaves no article to handle; another error is one transient failure.
 3. For each item: canonical URL and ID (invalid: log and skip), skip duplicates within the feed and `seen` ones. Once 20 articles are handled, the remaining unseen ones are leftover. Before each, `InProgress`.
 4. Fetch the page. `ErrPermanent`: `MarkSeen`, counts as handled. Other error: transient, continue, **does not count** towards the 20. Success: `PublishArticle`, then `MarkSeen`, counts as handled.
 5. A `PublishArticle` or Valkey error is a transient failure and ends the loop: the next articles would fail the same way.

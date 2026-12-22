@@ -2,21 +2,42 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/redis/rueidis"
+
+	"github.com/MrColorado/news-search/domain"
 )
 
 const (
-	scheduleKey = "schedule"
+	scheduleKey   = "schedule"
+	seenKey       = "seen:"
+	validatorsKey = "validators:"
+	hostKey       = "host:"
+
+	seenTTL       = 30 * 24 * time.Hour
+	validatorsTTL = 30 * 24 * time.Hour
+	hostDelay     = time.Second
 
 	operationSyncSchedule = "sync_schedule"
 	operationDueFeeds     = "due_feeds"
 	operationPostponeFeed = "postpone_feed"
+
+	operationIsSeen         = "is_seen"
+	operationMarkSeen       = "mark_seen"
+	operationGetValidators  = "get_validators"
+	operationSaveValidators = "save_validators"
+	operationReserveHost    = "reserve_host"
 )
+
+type storedValidators struct {
+	ETag         string `json:"etag"`
+	LastModified string `json:"last_modified"`
+}
 
 // Valkey holds the shared state. The schedule is a sorted set of feed IDs scored by
 // next fetch time, in Unix milliseconds.
@@ -82,4 +103,72 @@ func (v *Valkey) PostponeFeed(ctx context.Context, feedID string, until time.Tim
 		return fmt.Errorf("postpone feed %s: %w", feedID, err)
 	}
 	return nil
+}
+
+func (v *Valkey) IsSeen(ctx context.Context, articleID string) (seen bool, err error) {
+	defer observeValkey(operationIsSeen, time.Now(), &err)
+
+	seen, err = v.client.Do(ctx, v.client.B().Exists().Key(seenKey+articleID).Build()).AsBool()
+	if err != nil {
+		return false, fmt.Errorf("check article %s: %w", articleID, err)
+	}
+	return seen, nil
+}
+
+func (v *Valkey) MarkSeen(ctx context.Context, articleID string) (err error) {
+	defer observeValkey(operationMarkSeen, time.Now(), &err)
+
+	command := v.client.B().Set().Key(seenKey + articleID).Value("1").ExSeconds(int64(seenTTL / time.Second)).Build()
+	if err := v.client.Do(ctx, command).Error(); err != nil {
+		return fmt.Errorf("mark article %s as seen: %w", articleID, err)
+	}
+	return nil
+}
+
+// Validators are empty when the feed has none.
+func (v *Valkey) Validators(ctx context.Context, feedID string) (validators domain.Validators, err error) {
+	defer observeValkey(operationGetValidators, time.Now(), &err)
+
+	data, err := v.client.Do(ctx, v.client.B().Get().Key(validatorsKey+feedID).Build()).AsBytes()
+	if rueidis.IsRedisNil(err) {
+		return domain.Validators{}, nil
+	}
+	if err != nil {
+		return domain.Validators{}, fmt.Errorf("get validators of feed %s: %w", feedID, err)
+	}
+	var stored storedValidators
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return domain.Validators{}, fmt.Errorf("decode validators of feed %s: %w", feedID, err)
+	}
+	return domain.Validators(stored), nil
+}
+
+func (v *Valkey) SaveValidators(ctx context.Context, feedID string, validators domain.Validators) (err error) {
+	defer observeValkey(operationSaveValidators, time.Now(), &err)
+
+	data, err := json.Marshal(storedValidators(validators))
+	if err != nil {
+		return fmt.Errorf("encode validators of feed %s: %w", feedID, err)
+	}
+	command := v.client.B().Set().Key(validatorsKey + feedID).Value(string(data)).
+		ExSeconds(int64(validatorsTTL / time.Second)).Build()
+	if err := v.client.Do(ctx, command).Error(); err != nil {
+		return fmt.Errorf("save validators of feed %s: %w", feedID, err)
+	}
+	return nil
+}
+
+// ReserveHost takes the only request slot of a host for the next second, shared by all the fetchers.
+func (v *Valkey) ReserveHost(ctx context.Context, host string) (reserved bool, err error) {
+	defer observeValkey(operationReserveHost, time.Now(), &err)
+
+	command := v.client.B().Set().Key(hostKey + host).Value("1").Nx().PxMilliseconds(hostDelay.Milliseconds()).Build()
+	err = v.client.Do(ctx, command).Error()
+	if rueidis.IsRedisNil(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reserve host %s: %w", host, err)
+	}
+	return true, nil
 }

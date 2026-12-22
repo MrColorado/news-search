@@ -26,7 +26,11 @@ var valkeyAddr = sync.OnceValues(func() (string, error) {
 
 	container, err := testcontainers.Run(ctx, valkeyImage,
 		testcontainers.WithExposedPorts(valkeyPort),
-		testcontainers.WithWaitStrategy(wait.ForLog("Ready to accept connections")),
+		// The log line comes before Docker forwards the port on the host.
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("Ready to accept connections"),
+			wait.ForListeningPort(valkeyPort).SkipInternalCheck(),
+		),
 	)
 	if err != nil {
 		return "", err
