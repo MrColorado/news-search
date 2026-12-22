@@ -1,0 +1,46 @@
+feeds:
+  - { name: "Le Monde - À la une", lang: fr, url: "https://www.lemonde.fr/rss/une.xml" }
+  - { name: "Le Monde - International", lang: fr, url: "https://www.lemonde.fr/international/rss_full.xml" }
+  - { name: "Le Monde - Économie", lang: fr, url: "https://www.lemonde.fr/economie/rss_full.xml" }
+  - { name: "Le Monde - Planète", lang: fr, url: "https://www.lemonde.fr/planete/rss_full.xml" }
+  - { name: "Le Monde - Sciences", lang: fr, url: "https://www.lemonde.fr/sciences/rss_full.xml" }
+  - { name: "Le Parisien", lang: fr, url: "https://feeds.leparisien.fr/leparisien/rss" }
+  - { name: "Le Parisien - Politique", lang: fr, url: "https://feeds.leparisien.fr/leparisien/rss/politique" }
+  - { name: "Le Parisien - Économie", lang: fr, url: "https://feeds.leparisien.fr/leparisien/rss/economie" }
+  - { name: "Le Parisien - International", lang: fr, url: "https://feeds.leparisien.fr/leparisien/rss/international" }
+  - { name: "Le Figaro - Actualités", lang: fr, url: "https://www.lefigaro.fr/rss/figaro_actualites.xml" }
+  - { name: "20 Minutes - À la une", lang: fr, url: "https://www.20minutes.fr/feeds/rss-une.xml" }
+  - { name: "Ouest-France - En continu", lang: fr, url: "https://www.ouest-france.fr/rss-en-continu.xml" }
+  - { name: "Libération", lang: fr, url: "https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml" }
+  - { name: "BFM TV - Toutes les actualités", lang: fr, url: "https://www.bfmtv.com/rss/info/flux-rss/flux-toutes-les-actualites/" }
+  - { name: "franceinfo - Les titres", lang: fr, url: "https://www.francetvinfo.fr/titres.rss" }
+  - { name: "France 24 - Français", lang: fr, url: "https://www.france24.com/fr/rss" }
+  - { name: "The Conversation - France", lang: fr, url: "https://theconversation.com/fr/articles.atom" }
+  - { name: "Le Monde Informatique", lang: fr, url: "https://www.lemondeinformatique.fr/flux-rss/thematique/toutes-les-actualites/rss.xml" }
+  - { name: "BBC News - Top stories", lang: en, url: "https://feeds.bbci.co.uk/news/rss.xml" }
+  - { name: "BBC News - World", lang: en, url: "https://feeds.bbci.co.uk/news/world/rss.xml" }
+  - { name: "BBC News - Europe", lang: en, url: "https://feeds.bbci.co.uk/news/world/europe/rss.xml" }
+  - { name: "BBC News - Business", lang: en, url: "https://feeds.bbci.co.uk/news/business/rss.xml" }
+  - { name: "BBC News - UK Politics", lang: en, url: "https://feeds.bbci.co.uk/news/politics/rss.xml" }
+  - { name: "The Guardian - International", lang: en, url: "https://www.theguardian.com/international/rss" }
+  - { name: "The Guardian - World", lang: en, url: "https://www.theguardian.com/world/rss" }
+  - { name: "The Guardian - Technology", lang: en, url: "https://www.theguardian.com/technology/rss" }
+  - { name: "The Guardian - Business", lang: en, url: "https://www.theguardian.com/business/rss" }
+  - { name: "The Guardian - Environment", lang: en, url: "https://www.theguardian.com/environment/rss" }
+  - { name: "Al Jazeera English", lang: en, url: "https://www.aljazeera.com/xml/rss/all.xml" }
+  - { name: "NPR - News", lang: en, url: "https://feeds.npr.org/1001/rss.xml" }
+  - { name: "NPR - World", lang: en, url: "https://feeds.npr.org/1004/rss.xml" }
+  - { name: "NPR - National", lang: en, url: "https://feeds.npr.org/1003/rss.xml" }
+  - { name: "Deutsche Welle - All", lang: en, url: "https://rss.dw.com/rdf/rss-en-all" }
+  - { name: "Deutsche Welle - Top stories", lang: en, url: "https://rss.dw.com/rdf/rss-en-top" }
+  - { name: "France 24 - Top stories", lang: en, url: "https://www.france24.com/en/top-stories/rss" }
+  - { name: "Euronews - English", lang: en, url: "https://www.euronews.com/rss" }
+  - { name: "CBS News - Latest", lang: en, url: "https://www.cbsnews.com/latest/rss/main" }
+  - { name: "The Conversation - Global", lang: en, url: "https://theconversation.com/global/articles.atom" }
+  - { name: "The Verge", lang: en, url: "https://www.theverge.com/rss/index.xml" }
+  - { name: "TechCrunch", lang: en, url: "https://techcrunch.com/feed/" }
+  - { name: "TechCrunch - AI", lang: en, url: "https://techcrunch.com/category/artificial-intelligence/feed/" }
+  - { name: "Ars Technica", lang: en, url: "https://feeds.arstechnica.com/arstechnica/index" }
+  - { name: "Ars Technica - AI", lang: en, url: "https://arstechnica.com/ai/feed/" }
+  - { name: "NASA - News releases", lang: en, url: "https://www.nasa.gov/news-release/feed/" }
+  - { name: "Phys.org", lang: en, url: "https://phys.org/rss-feed/" }
