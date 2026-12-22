@@ -1,4 +1,4 @@
-package feedfile_test
+package repository_test
 
 import (
 	"os"
@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/MrColorado/news-search/domain"
-	"github.com/MrColorado/news-search/repository/feedfile"
+	"github.com/MrColorado/news-search/repository"
 )
 
-func TestLoad(t *testing.T) {
+func TestLoadFeeds(t *testing.T) {
 	const valid = `feeds:
   - { name: "Le Monde", lang: fr, url: "https://www.lemonde.fr/rss/une.xml" }
   - { name: "BBC", lang: en, url: "https://feeds.bbci.co.uk/news/rss.xml", interval: 10m }
@@ -26,7 +26,7 @@ func TestLoad(t *testing.T) {
 	}
 
 	t.Run("valid file", func(t *testing.T) {
-		feeds, err := feedfile.Load(write(t, valid))
+		feeds, err := repository.LoadFeeds(write(t, valid))
 
 		require.NoError(t, err)
 		require.Len(t, feeds, 2)
@@ -37,7 +37,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("repository feed list", func(t *testing.T) {
-		feeds, err := feedfile.Load("../../feeds.yaml")
+		feeds, err := repository.LoadFeeds("../feeds.yaml")
 
 		require.NoError(t, err)
 		assert.NotEmpty(t, feeds)
@@ -77,7 +77,7 @@ func TestLoad(t *testing.T) {
 				path = write(t, tt.content)
 			}
 
-			_, err := feedfile.Load(path)
+			_, err := repository.LoadFeeds(path)
 
 			assert.ErrorContains(t, err, tt.wantErr)
 		})

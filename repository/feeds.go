@@ -1,5 +1,5 @@
-// Package feedfile reads the feed list from a YAML file.
-package feedfile
+// Package repository gives access to the data the application does not compute itself.
+package repository
 
 import (
 	"errors"
@@ -12,18 +12,18 @@ import (
 	"github.com/MrColorado/news-search/domain"
 )
 
-type file struct {
-	Feeds []entry `yaml:"feeds"`
+type feedFile struct {
+	Feeds []feedEntry `yaml:"feeds"`
 }
 
-type entry struct {
+type feedEntry struct {
 	Name     string        `yaml:"name"`
 	Lang     string        `yaml:"lang"`
 	URL      string        `yaml:"url"`
 	Interval time.Duration `yaml:"interval"`
 }
 
-func Load(path string) ([]domain.Feed, error) {
+func LoadFeeds(path string) ([]domain.Feed, error) {
 	reader, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open feed list: %w", err)
@@ -32,7 +32,7 @@ func Load(path string) ([]domain.Feed, error) {
 
 	decoder := yaml.NewDecoder(reader)
 	decoder.KnownFields(true)
-	var content file
+	var content feedFile
 	if err := decoder.Decode(&content); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", path, err)
 	}

@@ -22,7 +22,8 @@
 - Lease `600 * time.Second`, tick `time.Second`, default fetch interval `5 * time.Minute`.
 - The partition count is a setting, `--partition-count` / `PARTITION_COUNT` (default 64), read in `main` and passed to the services of the scheduler and the fetcher. Its default is declared once, in `internal/config`.
 - Stream `FETCH`: subjects `fetch.>`, one subject per feed `fetch.<partition>.<feedID>`, work queue, file storage, `MaxMsgsPerSubject: 1`, `DiscardNew`, `DiscardNewPerSubject`.
-- Metrics are prefixed with the service name (`scheduler_`) by the registerer, never by the code that declares them.
+- Metrics are prefixed with the service name (`scheduler_`) through their `Namespace`.
+- `repository` and `service` are flat packages, without sub-packages. Each has a `metrics.go` with its metrics as package variables and an `InitMetrics(namespace string)` that builds them with `promauto`: `Namespace`, a `Subsystem`, a `Name`. Each `main` declares its namespace as a constant and calls both once. A metric only one binary uses is a `Vec`, even without labels, so the others do not expose it at zero.
 - Every task ends with `make test` and `make lint` passing.
 
 ## Review Focus
@@ -79,17 +80,17 @@ var ErrJobPending = errors.New("a job is already pending for this feed")
 ### Task 2: Feed list repository
 
 **Files:**
-- Create: `repository/feedfile/feedfile.go`
-- Test: `repository/feedfile/feedfile_test.go`
+- Create: `repository/feeds.go`
+- Test: `repository/feeds_test.go`
 
 **Interfaces:**
 - Consumes: `domain.NewFeed`.
-- Produces: `func Load(path string) ([]domain.Feed, error)`
+- Produces: `func LoadFeeds(path string) ([]domain.Feed, error)`
 
 The file format is the current `feeds.yaml`, plus an optional `interval` per feed (`10m`).
 
-- [ ] **Step 1: Write the failing test** `TestLoad`, one table of file contents written to `t.TempDir()`: two valid feeds, one with `interval: 10m` (expected `Name`, `Lang`, `Interval`); rejected: unknown field `langue`, empty list, same URL twice, invalid feed (the error names it); missing file. One more row loads `../../feeds.yaml`.
-- [ ] **Step 2: Run** `go test ./repository/feedfile/` — expected: FAIL.
+- [ ] **Step 1: Write the failing test** `TestLoadFeeds`, one table of file contents written to `t.TempDir()`: two valid feeds, one with `interval: 10m` (expected `Name`, `Lang`, `Interval`); rejected: unknown field `langue`, empty list, same URL twice, invalid feed (the error names it); missing file. One more row loads `../feeds.yaml`.
+- [ ] **Step 2: Run** `go test ./repository/` — expected: FAIL.
 - [ ] **Step 3: Implement** with a yaml decoder set to `KnownFields(true)`.
 - [ ] **Step 4: Run** the tests — expected: PASS.
 - [ ] **Step 5: Commit** — `feat: load the feed list`
@@ -97,21 +98,19 @@ The file format is the current `feeds.yaml`, plus an optional `interval` per fee
 ### Task 3: Valkey schedule repository
 
 **Files:**
-- Create: `internal/metrics/metrics.go`, `internal/testutil/valkey.go`, `repository/valkey/schedule.go`
-- Test: `repository/valkey/schedule_test.go`
+- Create: `internal/testutil/valkey.go`, `repository/schedule.go`, `repository/metrics.go`
+- Test: `repository/schedule_test.go`
 
 **Interfaces:**
 - Produces:
 
 ```go
-// internal/metrics
-func New(service string) (*prometheus.Registry, prometheus.Registerer)
-
 // internal/testutil
 func Valkey(t *testing.T) rueidis.Client // empty database, container shared by the package
 
-// repository/valkey, package valkeyrepo
-func NewSchedule(client rueidis.Client, reg prometheus.Registerer) *Schedule
+// repository
+func InitMetrics(namespace string)
+func NewSchedule(client rueidis.Client) *Schedule
 func (s *Schedule) Sync(ctx context.Context, feedIDs []string, now time.Time) error
 func (s *Schedule) Due(ctx context.Context, now time.Time) ([]string, error)
 func (s *Schedule) Postpone(ctx context.Context, feedID string, until time.Time) error
@@ -119,22 +118,22 @@ func (s *Schedule) Postpone(ctx context.Context, feedID string, until time.Time)
 
 Key `schedule`, score in Unix milliseconds. `Sync` adds missing IDs as due at `now` (`ZADD NX`), removes unknown ones, and leaves existing scores untouched. `Postpone` never creates a member (`ZADD XX`).
 
-Metric: histogram `valkey_operation_duration_seconds{operation="sync|due|postpone", result="ok|error"}`.
+Metric: histogram `<namespace>_valkey_response_time_seconds{operation="sync|due|postpone", result="ok|error"}`.
 
 - [ ] **Step 1: Write the failing test** `TestSchedule`, one scenario against a real Valkey:
   1. `Sync([a b])` at `now`: `Due(now)` returns `a` and `b`.
   2. `Postpone(a, now+1h)`, `Postpone(x, now)`, `Sync([a c])`: `Due(now)` returns only `c`, `Due(now+1h)` returns `a` and `c`.
-  3. The gathered registry holds `scheduler_valkey_operation_duration_seconds` with `operation="due", result="ok"`, which also covers the prefix.
-- [ ] **Step 2: Run** `go test ./internal/... ./repository/valkey/` (Docker running) — expected: FAIL.
-- [ ] **Step 3: Implement.** `New` wraps the registry with `prometheus.WrapRegistererWithPrefix(service+"_", registry)` and adds the Go and process collectors to the unwrapped registry. The client is built with `DisableCache: true`. The testutil container runs `valkey/valkey:9-alpine` and is flushed for each test.
+  3. The gathered registry holds `<namespace>_valkey_response_time_seconds` with `operation="due", result="ok"`.
+- [ ] **Step 2: Run** `go test ./repository/` (Docker running) — expected: FAIL.
+- [ ] **Step 3: Implement.** The client is built with `DisableCache: true`. The testutil container runs `valkey/valkey:9-alpine` and is flushed for each test.
 - [ ] **Step 4: Run** the tests — expected: PASS.
 - [ ] **Step 5: Commit** — `feat: add the Valkey feed schedule`
 
 ### Task 4: NATS job publisher
 
 **Files:**
-- Create: `internal/testutil/nats.go`, `repository/nats/publisher.go`
-- Test: `repository/nats/publisher_test.go`
+- Create: `internal/testutil/nats.go`, `repository/publisher.go`
+- Test: `repository/publisher_test.go`
 - Modify: `README.md` (Scheduling section)
 
 **Interfaces:**
@@ -145,8 +144,8 @@ Metric: histogram `valkey_operation_duration_seconds{operation="sync|due|postpon
 // internal/testutil
 func JetStream(t *testing.T) jetstream.JetStream // embedded server, store in t.TempDir()
 
-// repository/nats, package natsrepo
-func NewPublisher(js jetstream.JetStream, reg prometheus.Registerer) *Publisher
+// repository, with its metric added to metrics.go
+func NewPublisher(js jetstream.JetStream) *Publisher
 func (p *Publisher) EnsureStream(ctx context.Context) error
 func (p *Publisher) Publish(ctx context.Context, feed domain.Feed, partition int) error
 ```
@@ -159,14 +158,14 @@ The job is self-contained, so fetchers never read `feeds.yaml`:
 
 `Publish` returns `domain.ErrJobPending` only when the API error has `ErrorCode == 10077` **and** `Description == "maximum messages per subject exceeded"`.
 
-Metric: histogram `nats_operation_duration_seconds{operation="ensure_stream|publish", result="ok|already_pending|error"}`.
+Metric: histogram `<namespace>_nats_response_time_seconds{operation="ensure_stream|publish", result="ok|already_pending|error"}`.
 
 - [ ] **Step 1: Write the failing test** `TestPublisher`, one scenario on an embedded server:
   1. `Publish`: the message is on `fetch.59.25c31057212aad17` with the JSON above.
   2. `Publish` again returns `ErrJobPending`, also once the message is delivered and unacked; after `DoubleAck`, `Publish` succeeds.
   3. `EnsureStream` again keeps the pending message.
   4. With the stream reconfigured with `MaxMsgs: 1`, publishing another feed returns an error that is not `ErrJobPending`.
-- [ ] **Step 2: Run** `go test ./repository/nats/` — expected: FAIL.
+- [ ] **Step 2: Run** `go test ./repository/` — expected: FAIL.
 - [ ] **Step 3: Implement** with `CreateOrUpdateStream` and the configuration in Global Constraints.
 - [ ] **Step 4: Run** the tests — expected: PASS.
 - [ ] **Step 5: Update the README**: NATS keeps one pending job per feed; when a job is already pending, the scheduler pushes the feed 600 s ahead as if it had published; the fetcher sets the real time when done.
@@ -175,8 +174,8 @@ Metric: histogram `nats_operation_duration_seconds{operation="ensure_stream|publ
 ### Task 5: Scheduler service
 
 **Files:**
-- Create: `service/scheduler/scheduler.go`
-- Test: `service/scheduler/scheduler_test.go`
+- Create: `service/scheduler.go`, `service/metrics.go`
+- Test: `service/scheduler_test.go`
 
 **Interfaces:**
 - Consumes: the methods of Tasks 3 and 4, through these interfaces.
@@ -193,7 +192,8 @@ type JobPublisher interface {
     Publish(ctx context.Context, feed domain.Feed, partition int) error
 }
 
-func New(feeds []domain.Feed, partitionCount int, schedule Schedule, publisher JobPublisher, logger *zap.Logger, reg prometheus.Registerer) *Scheduler
+func InitMetrics(namespace string)
+func NewScheduler(feeds []domain.Feed, partitionCount int, schedule Schedule, publisher JobPublisher, logger *zap.Logger) *Scheduler
 func (s *Scheduler) Run(ctx context.Context) // returns when ctx is done
 func (s *Scheduler) tick(ctx context.Context, now time.Time)
 ```
@@ -275,7 +275,7 @@ Precedence is flag, then environment variable, then default. The environment nam
   - `TestHandler`: `/healthz` is 200; `/readyz` is 200 when all checks pass and 503 naming the failed one; `/metrics` and `/debug/pprof/` are 200.
 - [ ] **Step 2: Run** `go test ./internal/config/ ./api/...` — expected: FAIL.
 - [ ] **Step 3: Implement** config, logging and the admin handler. Each readiness check has a 2 s deadline.
-- [ ] **Step 4: Write `main.go`**: settings and wiring only. Connect, `EnsureStream` within 10 s, exit on failure. `signal.NotifyContext` for `SIGINT` and `SIGTERM`, goroutines with `wg.Go`, admin server shutdown within 5 s. Readiness checks: Valkey `PING`, NATS connection status.
+- [ ] **Step 4: Write `main.go`**: settings and wiring only. `const namespace = "scheduler"`, passed to `repository.InitMetrics` and `service.InitMetrics` before any constructor. The admin handler serves `prometheus.DefaultGatherer`. Connect, `EnsureStream` within 10 s, exit on failure. `signal.NotifyContext` for `SIGINT` and `SIGTERM`, goroutines with `wg.Go`, admin server shutdown within 5 s. Readiness checks: Valkey `PING`, NATS connection status.
 - [ ] **Step 5: Containerise.** Multi-stage `Dockerfile` with a `SERVICE` build argument, `golang:1.27-alpine` then `alpine`, non-root user. Compose service `scheduler`: `feeds.yaml` mounted read-only, `depends_on` both services healthy, healthcheck on `/healthz`, `restart: unless-stopped`, no published port. `PARTITION_COUNT` is passed through from the host when set, and the fetcher services will take it the same way.
 - [ ] **Step 6: Verify end to end.**
   - `make up` — expected: all services healthy.
