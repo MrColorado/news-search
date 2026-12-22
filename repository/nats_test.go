@@ -1,7 +1,9 @@
 package repository_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/prometheus/client_golang/prometheus"
@@ -61,4 +63,120 @@ func TestNATSFetchJobs(t *testing.T) {
 
 	assert.Contains(t, labelsOf(t, prometheus.DefaultGatherer, "test_nats_response_time_seconds"),
 		map[string]string{"operation": "publish_fetch_job", "result": "already_pending"})
+}
+
+func TestNATSPublishArticle(t *testing.T) {
+	ctx := t.Context()
+	js := testutil.JetStream(t)
+	nats := repository.NewNATS(js)
+	require.NoError(t, nats.EnsureArticlesStream(ctx))
+
+	article := domain.Article{
+		ID:        "abc",
+		URL:       "https://www.lemonde.fr/a",
+		Title:     "Titre",
+		Summary:   "Résumé",
+		Text:      "Texte",
+		Source:    "Le Monde",
+		Lang:      domain.LanguageFR,
+		FetchedAt: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC),
+	}
+	require.NoError(t, nats.PublishArticle(ctx, article))
+
+	stream, err := js.Stream(ctx, "ARTICLES")
+	require.NoError(t, err)
+	message, err := stream.GetLastMsgForSubject(ctx, "articles")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"id": "abc",
+		"url": "https://www.lemonde.fr/a",
+		"title": "Titre",
+		"summary": "Résumé",
+		"text": "Texte",
+		"source": "Le Monde",
+		"lang": "fr",
+		"fetched_at": "2026-12-22T10:00:00Z"
+	}`, string(message.Data))
+}
+
+func TestNATSConsumeFetchJobs(t *testing.T) {
+	const (
+		partition = 3
+		wait      = 5 * time.Second
+		quiet     = 300 * time.Millisecond
+	)
+
+	ctx := t.Context()
+	js := testutil.JetStream(t)
+	nats := repository.NewNATS(js)
+	require.NoError(t, nats.EnsureFetchStream(ctx))
+
+	first, err := domain.NewFeed("Le Monde", "https://www.lemonde.fr/rss/une.xml", domain.LanguageFR, 0)
+	require.NoError(t, err)
+	second, err := domain.NewFeed("BBC", "https://feeds.bbci.co.uk/news/rss.xml", domain.LanguageEN, 0)
+	require.NoError(t, err)
+	require.NoError(t, nats.PublishFetchJob(ctx, first, partition))
+	require.NoError(t, nats.PublishFetchJob(ctx, second, partition))
+	require.NoError(t, nats.PublishFetchJob(ctx, first, partition+1))
+	_, err = js.Publish(ctx, "fetch.3.bad", []byte("not json"))
+	require.NoError(t, err)
+
+	deliveries := make(chan domain.Delivery, 10)
+	consumeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- nats.ConsumeFetchJobs(consumeCtx, partition, func(_ context.Context, delivery domain.Delivery) {
+			deliveries <- delivery
+		})
+	}()
+	next := func() domain.Delivery {
+		select {
+		case delivery := <-deliveries:
+			return delivery
+		case <-time.After(wait):
+			require.FailNow(t, "no delivery")
+			return domain.Delivery{}
+		}
+	}
+
+	delivery := next()
+	require.NoError(t, delivery.Invalid)
+	assert.Equal(t, domain.FetchJob{
+		FeedID:   first.ID,
+		Name:     first.Name,
+		URL:      first.URL,
+		Lang:     first.Lang,
+		Interval: first.Interval,
+	}, delivery.Job)
+	require.NoError(t, delivery.InProgress(ctx))
+	select {
+	case <-deliveries:
+		require.FailNow(t, "a second job arrived before the first was done")
+	case <-time.After(quiet):
+	}
+	require.NoError(t, delivery.Done(ctx))
+
+	delivery = next()
+	assert.Equal(t, second.ID, delivery.Job.FeedID)
+	require.NoError(t, delivery.Done(ctx))
+
+	delivery = next()
+	require.Error(t, delivery.Invalid)
+	require.NoError(t, delivery.Drop(ctx))
+
+	stream, err := js.Stream(ctx, "FETCH")
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool {
+		info, err := stream.Info(ctx)
+		return err == nil && info.State.Msgs == 1
+	}, wait, 20*time.Millisecond, "only the job of the other partition is left")
+
+	cancel()
+	select {
+	case err := <-stopped:
+		assert.NoError(t, err)
+	case <-time.After(wait):
+		require.FailNow(t, "still consuming after cancel")
+	}
 }

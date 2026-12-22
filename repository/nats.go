@@ -16,8 +16,20 @@ const (
 	fetchStream  = "FETCH"
 	fetchSubject = "fetch.%d.%s"
 
-	operationEnsureFetchStream = "ensure_fetch_stream"
-	operationPublishFetchJob   = "publish_fetch_job"
+	// One durable consumer per partition, delivering one job at a time.
+	fetchConsumer = "fetch-p%d"
+	fetchFilter   = "fetch.%d.>"
+	fetchAckWait  = 60 * time.Second
+
+	articlesStream   = "ARTICLES"
+	articlesSubject  = "articles"
+	articlesMaxAge   = 30 * 24 * time.Hour
+	articlesMaxBytes = 1 << 30
+
+	operationEnsureFetchStream    = "ensure_fetch_stream"
+	operationPublishFetchJob      = "publish_fetch_job"
+	operationEnsureArticlesStream = "ensure_articles_stream"
+	operationPublishArticle       = "publish_article"
 
 	// The code is shared by every store failure, so the description has to be checked too.
 	storeFailedCode        jetstream.ErrorCode = 10077
@@ -30,6 +42,18 @@ type fetchJob struct {
 	URL             string `json:"url"`
 	Lang            string `json:"lang"`
 	IntervalSeconds int64  `json:"interval_seconds"`
+}
+
+type articleMessage struct {
+	ID          string    `json:"id"`
+	URL         string    `json:"url"`
+	Title       string    `json:"title"`
+	Summary     string    `json:"summary"`
+	Text        string    `json:"text"`
+	Source      string    `json:"source"`
+	Lang        string    `json:"lang"`
+	PublishedAt time.Time `json:"published_at,omitzero"`
+	FetchedAt   time.Time `json:"fetched_at"`
 }
 
 // NATS gives access to the streams. FETCH keeps at most one pending job per feed.
@@ -83,4 +107,99 @@ func (n *NATS) PublishFetchJob(ctx context.Context, feed domain.Feed, partition 
 		return fmt.Errorf("publish job of feed %s: %w", feed.ID, err)
 	}
 	return nil
+}
+
+func (n *NATS) EnsureArticlesStream(ctx context.Context) (err error) {
+	defer observeNATS(operationEnsureArticlesStream, time.Now(), &err)
+
+	// DiscardNew: a full stream refuses the article rather than dropping one not indexed yet.
+	_, err = n.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:      articlesStream,
+		Subjects:  []string{articlesSubject},
+		Retention: jetstream.LimitsPolicy,
+		Storage:   jetstream.FileStorage,
+		MaxAge:    articlesMaxAge,
+		MaxBytes:  articlesMaxBytes,
+		Discard:   jetstream.DiscardNew,
+	})
+	if err != nil {
+		return fmt.Errorf("create stream %s: %w", articlesStream, err)
+	}
+	return nil
+}
+
+// PublishArticle returns once the stream has stored the article.
+func (n *NATS) PublishArticle(ctx context.Context, article domain.Article) (err error) {
+	defer observeNATS(operationPublishArticle, time.Now(), &err)
+
+	data, err := json.Marshal(articleMessage{
+		ID:          article.ID,
+		URL:         article.URL,
+		Title:       article.Title,
+		Summary:     article.Summary,
+		Text:        article.Text,
+		Source:      article.Source,
+		Lang:        string(article.Lang),
+		PublishedAt: article.PublishedAt,
+		FetchedAt:   article.FetchedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("encode article %s: %w", article.ID, err)
+	}
+	if _, err := n.js.Publish(ctx, articlesSubject, data); err != nil {
+		return fmt.Errorf("publish article %s: %w", article.ID, err)
+	}
+	return nil
+}
+
+// ConsumeFetchJobs calls handle for one job of the partition at a time, until ctx is done.
+func (n *NATS) ConsumeFetchJobs(ctx context.Context, partition int, handle func(context.Context, domain.Delivery)) error {
+	name := fmt.Sprintf(fetchConsumer, partition)
+	consumer, err := n.js.CreateOrUpdateConsumer(ctx, fetchStream, jetstream.ConsumerConfig{
+		Durable:       name,
+		FilterSubject: fmt.Sprintf(fetchFilter, partition),
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       fetchAckWait,
+		MaxAckPending: 1,
+	})
+	if err != nil {
+		return fmt.Errorf("create consumer %s: %w", name, err)
+	}
+
+	consumption, err := consumer.Consume(func(message jetstream.Msg) {
+		handle(ctx, deliveryOf(message))
+	}, jetstream.PullMaxMessages(1))
+	if err != nil {
+		return fmt.Errorf("consume %s: %w", name, err)
+	}
+
+	select {
+	case <-ctx.Done():
+		consumption.Stop()
+		<-consumption.Closed()
+		return nil
+	case <-consumption.Closed():
+		return fmt.Errorf("consumer %s stopped", name)
+	}
+}
+
+func deliveryOf(message jetstream.Msg) domain.Delivery {
+	delivery := domain.Delivery{
+		InProgress: func(context.Context) error { return message.InProgress() },
+		Done:       message.DoubleAck,
+		Drop:       func(context.Context) error { return message.Term() },
+	}
+	var job fetchJob
+	if err := json.Unmarshal(message.Data(), &job); err != nil {
+		delivery.Invalid = fmt.Errorf("decode job on %s: %w", message.Subject(), err)
+		return delivery
+	}
+	delivery.Job = domain.FetchJob{
+		FeedID:   job.FeedID,
+		Name:     job.Name,
+		URL:      job.URL,
+		Lang:     domain.Language(job.Lang),
+		Interval: time.Duration(job.IntervalSeconds) * time.Second,
+	}
+	return delivery
 }
