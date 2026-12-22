@@ -136,6 +136,8 @@ The two indexers consume independently, so their results can differ for a short 
 
 `docker compose` runs one NATS, one Valkey, one scheduler, the fetchers and two indexers, with `restart: unless-stopped`.
 Every binary serves `/metrics`, `/debug/pprof/`, `/healthz` and `/readyz` on an admin port that is not published outside Compose.
+Each setting is a flag or the matching environment variable (`--nats-url` or `NATS_URL`); `--help` lists them.
+Metric names start with the name of the binary, for example `scheduler_jobs_total`.
 
 ## What is left out
 

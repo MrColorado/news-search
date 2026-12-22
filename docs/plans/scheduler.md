@@ -20,7 +20,7 @@
 - "Not found" and other expected outcomes are sentinel errors.
 - Repeating actions use `time.NewTicker`; the action runs once before the loop.
 - Lease `600 * time.Second`, tick `time.Second`, default fetch interval `5 * time.Minute`.
-- The partition count is a setting, `--partition-count` / `PARTITION_COUNT` (default 64), read in `main` and passed to the services of the scheduler and the fetcher. Its default is declared once, in `internal/config`.
+- The partition count is a setting, `--partition-count` / `PARTITION_COUNT` (default 64), read in `main` and passed to the services of the scheduler and the fetcher. Each `main` declares its flags with `pflag` and `viper`.
 - Stream `FETCH`: subjects `fetch.>`, one subject per feed `fetch.<partition>.<feedID>`, work queue, file storage, `MaxMsgsPerSubject: 1`, `DiscardNew`, `DiscardNewPerSubject`.
 - Metrics are prefixed with the service name (`scheduler_`) through their `Namespace`.
 - `repository` and `service` are flat packages, without sub-packages. `repository` has one file and one type per technology (`Valkey`, `NATS`). Each has a `metrics.go` with its metrics as package variables and an `InitMetrics(namespace string)` that builds them with `promauto`: `Namespace`, a `Subsystem`, a `Name`. Each `main` declares its namespace as a constant and calls both once. A metric only one binary uses is a `Vec`, even without labels, so the others do not expose it at zero.
@@ -229,28 +229,17 @@ Metrics: `jobs_total{result}`, histogram `tick_duration_seconds`, gauge `feeds`.
 ### Task 6: Binary, admin server and compose
 
 **Files:**
-- Create: `internal/config/config.go`, `internal/logging/logging.go`, `api/admin/admin.go`, `cmd/scheduler/main.go`, `Dockerfile`, `.dockerignore`
+- Create: `api/admin/admin.go`, `cmd/scheduler/main.go`, `Dockerfile`, `.dockerignore`
 - Modify: `docker-compose.yml`, `README.md` (Operations section)
-- Test: `internal/config/config_test.go`, `api/admin/admin_test.go`
+- Test: `api/admin/admin_test.go`
 
 **Interfaces:**
 - Produces:
 
 ```go
-// internal/config
-type Scheduler struct {
-    NATSURL    string
-    ValkeyAddr string
-    FeedsFile  string
-    AdminAddr  string
-    LogLevel   string
-
-    PartitionCount int
-}
-func LoadScheduler(args []string) (Scheduler, error)
-
-// internal/logging
-func New(level string) (*zap.Logger, error) // JSON output
+// cmd/scheduler, package main
+type Config struct // one field per flag, with a `mapstructure` tag
+func GetConfig() (Config, error)
 
 // api/admin, package admin
 type Check func(ctx context.Context) error
@@ -268,13 +257,12 @@ Precedence is flag, then environment variable, then default. The environment nam
 | `--log-level` | `info` |
 | `--partition-count` | `64` |
 
-`LoadScheduler` rejects a partition count below 1.
+`GetConfig` rejects a partition count below 1.
 
 - [ ] **Step 1: Write the failing tests**
-  - `TestLoadScheduler`: defaults; `NATS_URL` overrides the default; `--nats-url` overrides `NATS_URL`; an unknown flag is an error; a partition count of 0 is an error.
   - `TestHandler`: `/healthz` is 200; `/readyz` is 200 when all checks pass and 503 naming the failed one; `/metrics` and `/debug/pprof/` are 200.
-- [ ] **Step 2: Run** `go test ./internal/config/ ./api/...` — expected: FAIL.
-- [ ] **Step 3: Implement** config, logging and the admin handler. Each readiness check has a 2 s deadline.
+- [ ] **Step 2: Run** `go test ./api/...` — expected: FAIL.
+- [ ] **Step 3: Implement** the settings and the admin handler. Each readiness check has a 2 s deadline.
 - [ ] **Step 4: Write `main.go`**: settings and wiring only. `const namespace = "scheduler"`, passed to `repository.InitMetrics` and `service.InitMetrics` before any constructor. The admin handler serves `prometheus.DefaultGatherer`. Connect, `EnsureFetchStream` within 10 s, exit on failure. `signal.NotifyContext` for `SIGINT` and `SIGTERM`, goroutines with `wg.Go`, admin server shutdown within 5 s. Readiness checks: Valkey `PING`, NATS connection status.
 - [ ] **Step 5: Containerise.** Multi-stage `Dockerfile` with a `SERVICE` build argument, `golang:1.27-alpine` then `alpine`, non-root user. Compose service `scheduler`: `feeds.yaml` mounted read-only, `depends_on` both services healthy, healthcheck on `/healthz`, `restart: unless-stopped`, no published port. `PARTITION_COUNT` is passed through from the host when set, and the fetcher services will take it the same way.
 - [ ] **Step 6: Verify end to end.**
