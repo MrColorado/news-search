@@ -20,7 +20,7 @@
 - One request per second per host; waits at most 10 s for the slot; 10 s per request; 5 MiB per response; `User-Agent: news-search/1.0`.
 - `seen:<id>` and `validators:<feedID>` live 30 days; `host:<host>` 1 s.
 - `ARTICLES`: subject `articles`, limits retention, 30 days, 1 GiB, `DiscardNew`, file storage.
-- Every outbound call has a context with a deadline (5 s for Valkey and NATS calls made by the service).
+- Every outbound call has a context with a deadline: the service sets one of 45 s per step of a job (feed, article, settlement).
 - Every task ends with `make test` and `make lint` passing.
 - Show each commit message and wait for confirmation. No `Co-Authored-By` line.
 
@@ -215,10 +215,8 @@ Behaviour fixed here:
 - Produces:
 
 ```go
-type JobSource interface {
+type Streams interface {
     ConsumeFetchJobs(ctx context.Context, partition int, handle func(context.Context, domain.Delivery)) error
-}
-type ArticlePublisher interface {
     PublishArticle(ctx context.Context, article domain.Article) error
 }
 type FetchState interface { // IsSeen, MarkSeen, Validators, SaveValidators, PostponeFeed
@@ -226,7 +224,7 @@ type FetchState interface { // IsSeen, MarkSeen, Validators, SaveValidators, Pos
 type Web interface { // FetchFeed, FetchPage
 }
 
-func NewFetcher(partitions []int, jobSource JobSource, publisher ArticlePublisher, state FetchState, web Web, logger *zap.Logger) *Fetcher
+func NewFetcher(partitions []int, streams Streams, state FetchState, web Web, logger *zap.Logger) *Fetcher
 func (f *Fetcher) Run(ctx context.Context) error // one wg.Go per partition; the first failure cancels the others
 func (f *Fetcher) handle(ctx context.Context, delivery domain.Delivery)
 ```

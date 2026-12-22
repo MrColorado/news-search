@@ -9,12 +9,17 @@ const (
 	resultPublished      = "published"
 	resultAlreadyPending = "already_pending"
 	resultError          = "error"
+
+	resultPermanent = "permanent"
+	resultTransient = "transient"
+	resultInvalid   = "invalid"
 )
 
 var (
 	jobs           *prometheus.CounterVec
 	tickDuration   *prometheus.HistogramVec
 	scheduledFeeds *prometheus.GaugeVec
+	articles       *prometheus.CounterVec
 )
 
 // InitMetrics must be called once, before any service is used.
@@ -22,7 +27,7 @@ func InitMetrics(namespace string) {
 	jobs = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,
 		Name:      "jobs_total",
-		Help:      "Fetch jobs of the due feeds, by outcome.",
+		Help:      "Fetch jobs, by outcome.",
 	}, []string{"result"})
 	// Labelless vectors stay hidden in the binaries that never use them.
 	tickDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
@@ -35,4 +40,9 @@ func InitMetrics(namespace string) {
 		Name:      "feeds",
 		Help:      "Number of configured feeds.",
 	}, nil)
+	articles = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "articles_total",
+		Help:      "New articles of the feeds, by what happened to them.",
+	}, []string{"result"})
 }
