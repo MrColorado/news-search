@@ -13,6 +13,7 @@ const (
 	resultPermanent = "permanent"
 	resultTransient = "transient"
 	resultInvalid   = "invalid"
+	resultIndexed   = "indexed"
 )
 
 var (
@@ -43,6 +44,6 @@ func InitMetrics(namespace string) {
 	articles = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,
 		Name:      "articles_total",
-		Help:      "New articles of the feeds, by what happened to them.",
+		Help:      "Articles, by what happened to them.",
 	}, []string{"result"})
 }
