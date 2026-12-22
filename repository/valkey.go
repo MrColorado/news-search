@@ -38,14 +38,19 @@ func (v *Valkey) SyncSchedule(ctx context.Context, feedIDs []string, now time.Ti
 	}
 
 	add := v.client.B().Zadd().Key(scheduleKey).Nx().ScoreMember()
+	wanted := make(map[string]struct{}, len(feedIDs))
 	for _, id := range feedIDs {
 		add = add.ScoreMember(float64(now.UnixMilli()), id)
+		wanted[id] = struct{}{}
 	}
 	if err := v.client.Do(ctx, add.Build()).Error(); err != nil {
 		return fmt.Errorf("add feeds to schedule: %w", err)
 	}
 
-	removed := slices.DeleteFunc(stored, func(id string) bool { return slices.Contains(feedIDs, id) })
+	removed := slices.DeleteFunc(stored, func(id string) bool {
+		_, ok := wanted[id]
+		return ok
+	})
 	if len(removed) == 0 {
 		return nil
 	}

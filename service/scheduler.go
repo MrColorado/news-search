@@ -88,6 +88,10 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, id := range due {
+		// The feeds left are still due: trying them would only count failures that did not happen.
+		if ctx.Err() != nil {
+			return
+		}
 		feed, ok := s.feeds[id]
 		if !ok {
 			s.logger.Error("unknown feed in schedule", zap.String("feed_id", id))

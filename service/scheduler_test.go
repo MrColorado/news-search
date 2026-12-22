@@ -54,6 +54,7 @@ func (f *fakeSchedule) PostponeFeed(_ context.Context, feedID string, until time
 
 type fakePublisher struct {
 	err       error
+	onPublish func()
 	published chan publication
 }
 
@@ -64,6 +65,9 @@ type publication struct {
 
 func (f *fakePublisher) PublishFetchJob(_ context.Context, feed domain.Feed, partition int) error {
 	f.published <- publication{feedID: feed.ID, partition: partition}
+	if f.onPublish != nil {
+		f.onPublish()
+	}
 	return f.err
 }
 
@@ -109,6 +113,20 @@ func TestSchedulerTick(t *testing.T) {
 			assert.InDelta(t, before+1, testutil.ToFloat64(jobs.WithLabelValues(tt.wantResult)), 0)
 		})
 	}
+}
+
+func TestSchedulerTickStopsWhenContextIsDone(t *testing.T) {
+	feeds := []domain.Feed{
+		newFeed(t, "https://www.lemonde.fr/rss/une.xml"),
+		newFeed(t, "https://feeds.leparisien.fr/leparisien/rss"),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	publisher := &fakePublisher{err: context.Canceled, onPublish: cancel, published: make(chan publication, len(feeds))}
+	scheduler := NewScheduler(feeds, 64, &fakeSchedule{next: map[string]time.Time{}}, publisher, zap.NewNop())
+
+	scheduler.tick(ctx, time.Now())
+
+	assert.Len(t, publisher.published, 1)
 }
 
 func TestSchedulerRun(t *testing.T) {
