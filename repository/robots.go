@@ -1,0 +1,81 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/temoto/robotstxt"
+
+	"github.com/MrColorado/news-search/domain"
+)
+
+const (
+	robotsAgent = "news-search"
+	robotsTTL   = time.Hour
+
+	operationRobots = "robots"
+)
+
+type robotsEntry struct {
+	rules   *robotstxt.RobotsData // nil allows everything
+	expires time.Time
+}
+
+type robotsCache struct {
+	mu      sync.Mutex
+	entries map[string]robotsEntry // by scheme and host
+}
+
+// allowed returns domain.ErrPermanent when robots.txt disallows the URL.
+func (w *Web) allowed(ctx context.Context, target *url.URL) error {
+	origin := target.Scheme + "://" + target.Host
+
+	w.robots.mu.Lock()
+	entry, cached := w.robots.entries[origin]
+	w.robots.mu.Unlock()
+
+	if !cached || time.Now().After(entry.expires) {
+		rules, err := w.fetchRobots(ctx, origin)
+		if err != nil {
+			return fmt.Errorf("robots.txt of %s: %w", origin, err)
+		}
+		entry = robotsEntry{rules: rules, expires: time.Now().Add(robotsTTL)}
+		w.robots.mu.Lock()
+		w.robots.entries[origin] = entry
+		w.robots.mu.Unlock()
+	}
+
+	if entry.rules != nil && !entry.rules.TestAgent(target.RequestURI(), robotsAgent) {
+		return fmt.Errorf("%w: %s is disallowed by robots.txt", domain.ErrPermanent, target)
+	}
+	return nil
+}
+
+func (w *Web) fetchRobots(ctx context.Context, origin string) (*robotstxt.RobotsData, error) {
+	response, err := w.get(context.WithValue(ctx, operationKey{}, operationRobots), origin+"/robots.txt", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }() // the body has been read by then
+
+	switch err := statusError(response.StatusCode); {
+	case errors.Is(err, domain.ErrPermanent):
+		return nil, nil // no rules to follow
+	case err != nil:
+		return nil, err
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize))
+	if err != nil {
+		return nil, fmt.Errorf("read: %w", err)
+	}
+	rules, err := robotstxt.FromBytes(body)
+	if err != nil {
+		return nil, nil // unreadable rules forbid nothing
+	}
+	return rules, nil
+}

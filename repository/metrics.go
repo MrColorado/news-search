@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -14,11 +16,13 @@ const (
 	resultOK             = "ok"
 	resultAlreadyPending = "already_pending"
 	resultError          = "error"
+	resultNotModified    = "not_modified"
 )
 
 var (
 	valkeyResponseTime *prometheus.HistogramVec
 	natsResponseTime   *prometheus.HistogramVec
+	webResponseTime    *prometheus.HistogramVec
 )
 
 // InitMetrics must be called once, before any repository is used.
@@ -34,6 +38,12 @@ func InitMetrics(namespace string) {
 		Subsystem: "nats",
 		Name:      "response_time_seconds",
 		Help:      "Duration of the NATS operations.",
+	}, []string{"operation", "result"})
+	webResponseTime = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: namespace,
+		Subsystem: "web",
+		Name:      "response_time_seconds",
+		Help:      "Duration of the web requests, without the wait for a slot.",
 	}, []string{"operation", "result"})
 }
 
@@ -54,4 +64,20 @@ func observeNATS(operation string, start time.Time, err *error) {
 		result = resultError
 	}
 	natsResponseTime.WithLabelValues(operation, result).Observe(time.Since(start).Seconds())
+}
+
+func observeWeb(ctx context.Context, start time.Time, response *http.Response, err error) {
+	operation, _ := ctx.Value(operationKey{}).(string) // set by every caller of the transport
+	result := resultOK
+	switch {
+	case err != nil:
+		result = resultError
+	case response.StatusCode == http.StatusNotModified:
+		result = resultNotModified
+	// Most sites have no robots.txt: a 404 there is an answer, not a failure.
+	case operation == operationRobots && response.StatusCode == http.StatusNotFound:
+	case response.StatusCode >= http.StatusBadRequest:
+		result = resultError
+	}
+	webResponseTime.WithLabelValues(operation, result).Observe(time.Since(start).Seconds())
 }
