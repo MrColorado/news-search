@@ -28,7 +28,7 @@ flowchart LR
   end
 
   subgraph nats["NATS JetStream: FETCH WorkQueue, ARTICLES Limits 30 days, DiscardNew, bounded, file storage"]
-    FETCH[["stream FETCH: subjects fetch.p.feedID, one message per feed, p = hash(site) mod 64"]]
+    FETCH[["stream FETCH: subjects fetch.p.feedID, one message per feed, p = hash(site) mod partition count"]]
     ARTICLES[["stream ARTICLES: subject articles"]]
   end
 
@@ -62,16 +62,19 @@ The fetcher sets the real next fetch time when it is done, so a job that gets lo
 
 ## Partitioning
 
-A feed goes to partition `p = hash(site) mod 64`, where the site is the registrable domain.
+A feed goes to partition `p = hash(site) mod PARTITION_COUNT`, where the site is the registrable domain.
+The partition count defaults to 64. The scheduler and the fetchers must be given the same value.
 Each partition has its own durable consumer.
 
 Fetchers get a static assignment from two settings: fetcher `FETCHER_INDEX` consumes the partitions where `p % FETCHER_COUNT == FETCHER_INDEX`.
-A fetcher refuses to start unless `0 <= FETCHER_INDEX < FETCHER_COUNT <= 64`.
+A fetcher refuses to start unless `0 <= FETCHER_INDEX < FETCHER_COUNT <= PARTITION_COUNT`.
 Compose declares one service per fetcher, two by default.
 
 To change the number of fetchers, stop **all** of them, edit the compose file and start them again.
 A rolling restart would let two fetchers own the same site.
-The 64 partitions never change, so no message moves. Work in flight at the stop is redelivered.
+The partitions themselves do not change, so no message moves. Work in flight at the stop is redelivered.
+
+Changing `PARTITION_COUNT` moves sites between partitions: stop the scheduler and all fetchers, and purge `FETCH` before restarting. The purged jobs are published again when their lease expires.
 
 | Considered | Trade-off |
 |---|---|
