@@ -33,8 +33,8 @@ flowchart LR
   end
 
   subgraph proc["indexer process x 2, one full index each"]
-    indexer["indexer: batches, upsert by ID, ack after write"]
-    bleve[("Bleve index, BM25, volume")]
+    indexer["indexer: batches, upsert by ID"]
+    bleve[("Bleve index and read position, BM25, volume")]
     api["GET /search: BM25 x freshness"]
   end
 
@@ -46,7 +46,7 @@ flowchart LR
   fetcher -- "2. then SET seen" --> seen
   fetcher -- "next fetch time" --> schedule
   fetcher --> hostlast
-  ARTICLES -- "one consumer per indexer" --> indexer
+  ARTICLES -- "read from the position in the index, no ack" --> indexer
   indexer --> bleve
   api --> bleve
   client --> api
@@ -113,16 +113,16 @@ Saving them only for a fully handled feed matters: the server would otherwise an
 1. The fetcher publishes the article to `ARTICLES` and waits for the ack.
 2. It then sets `seen:<id>`.
 3. Once the job is over, it saves the validators of the feed, acks the `FETCH` message, then sets the next fetch time. The ack comes first: while the job is pending, the scheduler would push the feed 600 s ahead. A failed article does not hold the job back, the schedule brings the feed again.
-4. An indexer acks an article only after its batch is written to the index.
+4. An indexer writes a batch of articles (100, or what arrived within 1 s) and the sequence of the last one in a single Bleve batch. It reads `ARTICLES` from that position and acks nothing, so the index and the position cannot disagree. A batch that fails stops the reading, which starts again from the stored position.
 
 | Failure | Effect |
 |---|---|
 | Fetcher crashes | Its sites pause until Compose restarts it. Unacked jobs are redelivered; an article published but not yet `seen` is published again and upserted. |
-| Indexer crashes | Query the other one. On restart it resumes from its consumer position. |
-| Indexer loses its volume | It starts with an empty index, recreates its consumer and replays `ARTICLES` (the last 30 days). |
+| Indexer crashes | Query the other one. On restart it resumes from the position stored in its index. |
+| Indexer loses its volume | It starts with an empty index, hence no position, and replays `ARTICLES` (the last 30 days). It answers with partial results meanwhile. |
 | `ARTICLES` is full | `DiscardNew` rejects the publish, the article is not marked `seen` and is retried later. |
 | Valkey crashes | Ingestion stops until it is back. Writes lost from the AOF only cause refetches. Search is not affected. |
-| NATS crashes | Ingestion stops until it is back. Search is not affected. |
+| NATS crashes | Ingestion stops until it is back. Search is not affected, even by an indexer restart. |
 
 The guarantee covers process crashes, not the loss of a machine or of the NATS volume.
 An article that leaves its feed before a failed fetch could be retried is missed.
@@ -132,16 +132,19 @@ An article that leaves its feed before a failed fetch could be retried is missed
 Each indexer serves the API on its own port. There is no load balancer: a client that cannot reach one calls the other.
 
 `GET /search?q=<query>&lang=<code>&limit=<n>` (limit: default 10, maximum 50) returns for each result the title, URL, source, language, publication date, snippet and score.
+The snippet is HTML: the matched words are in `<mark>` and the rest is escaped.
+An empty `q`, an unknown `lang` or a `limit` outside 1 to 50 is a 400.
 
 Ranking is BM25 on title and text, with the title weighted twice, multiplied by a freshness factor `0.5 + 0.5 * 2^(-age / 48h)`: an old article keeps at least half of its relevance score.
-The factor is applied to the 200 best BM25 matches.
-An article without a publication date takes its fetch time.
+The factor is applied inside Bleve to every match, with a custom score query.
+An article without a publication date, or with one after its fetch or before 1900, takes its fetch time.
+
 ### Languages
 
 English (`en`) and French (`fr`) are supported.
-The index maps each language to its Bleve analyzer (stemming, stop words), for both indexing and querying.
-With `lang`, the query is analyzed in that language and only its articles are returned.
-Without it, the query runs once per language, each with its own analyzer, and the results are merged.
+Each language has its own title and text fields (`title_en`, `text_fr`…) with its Bleve analyzer (stemming, stop words), for both indexing and querying.
+With `lang`, only the fields of that language are searched, so only its articles are returned.
+Without it, the same query searches the fields of every language, each with its own analyzer.
 
 An unknown language is rejected: at startup in `feeds.yaml`, with a 400 in the API.
 Adding a language changes the index mapping, so the index must be rebuilt.

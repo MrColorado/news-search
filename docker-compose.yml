@@ -86,6 +86,37 @@ services:
       - FETCHER_COUNT=2
       - FETCHER_INDEX=1
 
+  indexer-0: &indexer
+    build:
+      context: .
+      args:
+        SERVICE: indexer
+    environment:
+      - NATS_URL=nats://nats:4222
+      - INDEX_PATH=/data/index.bleve
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - index-0-data:/data
+    depends_on:
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
+
+  indexer-1:
+    <<: *indexer
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - index-1-data:/data
+
 volumes:
   nats-data:
   valkey-data:
+  index-0-data:
+  index-1-data:

@@ -7,7 +7,8 @@ ARG SERVICE
 RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/${SERVICE}
 
 FROM alpine:3.22
-RUN adduser -D -u 10001 app
+# A new volume takes the owner of the directory it is mounted on.
+RUN adduser -D -u 10001 app && mkdir /data && chown app /data
 USER app
 COPY --from=build /out/app /usr/local/bin/app
 ENTRYPOINT ["app"]
