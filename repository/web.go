@@ -23,6 +23,7 @@ import (
 
 const (
 	maxResponseSize = 5 << 20
+	maxRedirects    = 10
 
 	operationFeed = "feed"
 	operationPage = "page"
@@ -54,10 +55,24 @@ func NewWeb(hosts HostReserver, allowAddress func(netip.Addr) bool) *Web {
 		return nil
 	}}
 	transport := &http.Transport{DialContext: dialer.DialContext, ForceAttemptHTTP2: true}
-	return &Web{
-		client: &http.Client{Transport: &politeTransport{hosts: hosts, next: transport}},
-		robots: robotsCache{entries: map[string]robotsEntry{}},
+	web := &Web{robots: robotsCache{entries: map[string]robotsEntry{}}}
+	web.client = &http.Client{Transport: &politeTransport{hosts: hosts, next: transport}, CheckRedirect: web.checkRedirect}
+	return web
+}
+
+// checkRedirect applies to each target what applies to the first URL. A loop or a foreign
+// scheme will not get better by trying again.
+func (w *Web) checkRedirect(request *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("%w: over %d redirects", domain.ErrPermanent, maxRedirects)
 	}
+	if request.URL.Scheme != "http" && request.URL.Scheme != "https" {
+		return fmt.Errorf("%w: redirect to %s", domain.ErrPermanent, request.URL)
+	}
+	if request.Context().Value(operationKey{}) == operationRobots {
+		return nil
+	}
+	return w.allowed(request.Context(), request.URL)
 }
 
 // FetchFeed returns domain.ErrNotModified when the feed has not changed since validators.
@@ -190,16 +205,31 @@ func isHTML(contentType string) bool {
 	return err == nil && (mediaType == "text/html" || mediaType == "application/xhtml+xml")
 }
 
-// plainText strips the markup a feed may put in a summary.
+// plainText strips the markup a feed may put in a summary. Any tag but an inline one
+// separates words.
 func plainText(markup string) string {
 	tokenizer := html.NewTokenizer(strings.NewReader(markup))
 	var text strings.Builder
+	hidden := false // inside a script or a style
 	for {
-		switch tokenizer.Next() {
+		token := tokenizer.Next()
+		switch token {
 		case html.ErrorToken:
 			return strings.Join(strings.Fields(text.String()), " ")
 		case html.TextToken:
-			text.Write(tokenizer.Text())
+			if !hidden {
+				text.Write(tokenizer.Text())
+			}
+		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
+			name, _ := tokenizer.TagName()
+			switch string(name) {
+			case "a", "abbr", "b", "code", "em", "i", "mark", "small", "span", "strong", "sub", "sup", "u":
+			case "script", "style":
+				hidden = token == html.StartTagToken
+				text.WriteByte(' ')
+			default:
+				text.WriteByte(' ')
+			}
 		}
 	}
 }

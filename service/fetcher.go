@@ -14,6 +14,8 @@ import (
 
 const (
 	articlesPerJob = 20
+	// Less than this is a bot challenge or a video player, not an article.
+	minTextLength = 500
 	// Each step of a job (feed, article, settlement) has one deadline for all its calls,
 	// shorter than the AckWait of the job.
 	stepTimeout = 45 * time.Second
@@ -156,7 +158,7 @@ func (f *Fetcher) fetch(ctx context.Context, delivery domain.Delivery, logger *z
 			PublishedAt: item.PublishedAt,
 		}
 		articleLogger := logger.With(zap.String("url", item.URL))
-		state, err := f.handleArticle(ctx, delivery, item.URL, article, handled == articlesPerJob, articleLogger)
+		state, err := f.handleArticle(ctx, delivery, article, handled == articlesPerJob, articleLogger)
 		if err != nil {
 			articles.WithLabelValues(resultTransient).Inc()
 			articleLogger.Warn("handle article", zap.Error(err))
@@ -193,7 +195,7 @@ func (f *Fetcher) fetchFeed(ctx context.Context, delivery domain.Delivery, logge
 
 // handleArticle publishes a new article and only then marks it seen. A refused page leaves the
 // feed summary to publish; one that will never answer is marked seen without being published.
-func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery, pageURL string,
+func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery,
 	article domain.Article, capReached bool, logger *zap.Logger,
 ) (articleState, error) {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
@@ -210,7 +212,7 @@ func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery, p
 	}
 
 	f.extend(ctx, delivery, logger)
-	text, err := f.web.FetchPage(ctx, pageURL)
+	text, err := f.web.FetchPage(ctx, article.URL)
 	switch {
 	case errors.Is(err, domain.ErrRefused):
 		logger.Info("page refused, publishing the feed summary", zap.Error(err))
@@ -223,8 +225,9 @@ func (f *Fetcher) handleArticle(ctx context.Context, delivery domain.Delivery, p
 		return articleHandled, nil
 	case err != nil:
 		return articleSkipped, err
-	case text == "":
-		logger.Info("no text extracted, publishing the feed summary")
+	case len(text) < minTextLength:
+		logger.Info("no text extracted, publishing the feed summary", zap.Int("length", len(text)))
+		text = ""
 	}
 	article.Text = text
 	article.FetchedAt = time.Now().UTC()

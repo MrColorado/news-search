@@ -2,6 +2,8 @@ package repository_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +99,28 @@ func TestNATSPublishArticle(t *testing.T) {
 		"lang": "fr",
 		"fetched_at": "2026-12-22T10:00:00Z"
 	}`, string(message.Data))
+
+	config := stream.CachedInfo().Config
+	assert.Equal(t, jetstream.DiscardNew, config.Discard, "an article not indexed yet is never dropped")
+	assert.Equal(t, jetstream.LimitsPolicy, config.Retention)
+	assert.Equal(t, 30*24*time.Hour, config.MaxAge)
+	assert.Equal(t, int64(1<<30), config.MaxBytes)
+
+	// The test server keeps the 1 MiB default: the text is cut to fit, escaping included.
+	article.Text = strings.Repeat("é<", 1<<20)
+	require.NoError(t, nats.PublishArticle(ctx, article))
+	message, err = stream.GetLastMsgForSubject(ctx, "articles")
+	require.NoError(t, err)
+	var stored struct {
+		Summary string `json:"summary"`
+		Text    string `json:"text"`
+	}
+	require.NoError(t, json.Unmarshal(message.Data, &stored))
+	assert.Equal(t, "Résumé", stored.Summary)
+	assert.Greater(t, len(stored.Text), 100_000)
+	assert.True(t, strings.HasPrefix(article.Text, stored.Text), "cut between two characters")
+	assert.Contains(t, labelsOf(t, prometheus.DefaultGatherer, "test_nats_response_time_seconds"),
+		map[string]string{"operation": "publish_article", "result": "truncated"})
 }
 
 func TestNATSConsumeFetchJobs(t *testing.T) {

@@ -91,8 +91,10 @@ Changing `PARTITION_COUNT` moves sites between partitions: stop the scheduler an
 - It only connects to public addresses, so a link in a feed cannot reach Valkey or an admin port.
 - A job handles at most 20 new articles, so a large feed does not keep its fetcher busy.
 - A feed with many new articles can outlast `AckWait`, so the fetcher sends in-progress acks while it works.
-- The article ID is the SHA-256 of its canonical URL.
-- If no text can be extracted from a page, the article is published with the title and summary from the feed.
+- The article ID is the SHA-256 of its canonical URL: lowercase host, no fragment, no tracking parameter (`utm_*`, `at_*`, `traffic_source`, `fbclid`). That is also the URL fetched.
+- `robots.txt` applies to the targets of redirects too.
+- NATS accepts messages up to 8 MB (`nats.conf`). A larger article has its text, then its summary, cut to fit.
+- If no text can be extracted from a page, or less than 500 bytes of it (a bot challenge, a video player), the article is published with the title and summary from the feed.
 - A page the site refuses (401, 403, 451, or disallowed by `robots.txt`) is not read: the article is published with the title and summary from the feed.
 - Another permanent failure (other 4xx except 408 and 429, non-public address) is logged and marked `seen`. A transient one is not, and is retried. It does not count towards the 20.
 

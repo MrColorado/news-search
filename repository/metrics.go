@@ -17,6 +17,7 @@ const (
 	resultAlreadyPending = "already_pending"
 	resultError          = "error"
 	resultNotModified    = "not_modified"
+	resultTruncated      = "truncated"
 )
 
 var (
@@ -80,4 +81,15 @@ func observeWeb(ctx context.Context, start time.Time, response *http.Response, e
 		result = resultError
 	}
 	webResponseTime.WithLabelValues(operation, result).Observe(time.Since(start).Seconds())
+}
+
+func observeArticle(start time.Time, truncated bool, err error) {
+	result := resultOK
+	switch {
+	case err != nil:
+		result = resultError
+	case truncated:
+		result = resultTruncated
+	}
+	natsResponseTime.WithLabelValues(operationPublishArticle, result).Observe(time.Since(start).Seconds())
 }

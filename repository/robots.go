@@ -1,11 +1,13 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,9 +75,32 @@ func (w *Web) fetchRobots(ctx context.Context, origin string) (*robotstxt.Robots
 	if err != nil {
 		return nil, fmt.Errorf("read: %w", err)
 	}
-	rules, err := robotstxt.FromBytes(body)
+	rules, err := robotstxt.FromBytes(accessRules(body))
 	if err != nil {
 		return nil, nil // unreadable rules forbid nothing
 	}
 	return rules, nil
+}
+
+// accessRules keeps the lines that grant or deny access. The parser rejects a whole file for
+// one line it cannot read, such as a rule before any agent or a bad Crawl-delay.
+func accessRules(body []byte) []byte {
+	var kept bytes.Buffer
+	grouped := false
+	for line := range bytes.Lines(bytes.TrimPrefix(body, []byte("\ufeff"))) {
+		key, _, _ := bytes.Cut(line, []byte(":"))
+		switch strings.ToLower(string(bytes.TrimSpace(key))) {
+		case "user-agent", "useragent":
+			grouped = true
+		case "allow", "disallow":
+			if !grouped {
+				continue
+			}
+		default:
+			continue
+		}
+		kept.Write(bytes.TrimRight(line, "\r\n"))
+		kept.WriteByte('\n')
+	}
+	return kept.Bytes()
 }

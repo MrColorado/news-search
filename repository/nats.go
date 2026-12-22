@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -130,9 +131,11 @@ func (n *NATS) EnsureArticlesStream(ctx context.Context) (err error) {
 
 // PublishArticle returns once the stream has stored the article.
 func (n *NATS) PublishArticle(ctx context.Context, article domain.Article) (err error) {
-	defer observeNATS(operationPublishArticle, time.Now(), &err)
+	start := time.Now()
+	truncated := false
+	defer func() { observeArticle(start, truncated, err) }()
 
-	data, err := json.Marshal(articleMessage{
+	message := articleMessage{
 		ID:          article.ID,
 		URL:         article.URL,
 		Title:       article.Title,
@@ -142,7 +145,9 @@ func (n *NATS) PublishArticle(ctx context.Context, article domain.Article) (err 
 		Lang:        string(article.Lang),
 		PublishedAt: article.PublishedAt,
 		FetchedAt:   article.FetchedAt,
-	})
+	}
+	var data []byte
+	data, truncated, err = encodeWithin(message, int(n.js.Conn().MaxPayload()))
 	if err != nil {
 		return fmt.Errorf("encode article %s: %w", article.ID, err)
 	}
@@ -150,6 +155,31 @@ func (n *NATS) PublishArticle(ctx context.Context, article domain.Article) (err 
 		return fmt.Errorf("publish article %s: %w", article.ID, err)
 	}
 	return nil
+}
+
+// encodeWithin cuts the text, then the summary, of a message the server would refuse.
+func encodeWithin(message articleMessage, limit int) ([]byte, bool, error) {
+	data, err := json.Marshal(message)
+	truncated := false
+	// Escaping makes the encoded size grow unevenly: cut in proportion until it fits.
+	for err == nil && len(data) > limit && (message.Text != "" || message.Summary != "") {
+		if message.Text != "" {
+			message.Text = truncate(message.Text, len(message.Text)*limit/len(data))
+		} else {
+			message.Summary = truncate(message.Summary, len(message.Summary)*limit/len(data))
+		}
+		truncated = true
+		data, err = json.Marshal(message)
+	}
+	return data, truncated, err
+}
+
+// truncate keeps at most size bytes, without splitting a character.
+func truncate(text string, size int) string {
+	for size < len(text) && size > 0 && !utf8.RuneStart(text[size]) {
+		size--
+	}
+	return text[:size]
 }
 
 // ConsumeFetchJobs calls handle for one job of the partition at a time, until ctx is done.

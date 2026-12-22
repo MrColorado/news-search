@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/MrColorado/news-search/domain"
 )
@@ -25,6 +27,9 @@ type fakeFetch struct {
 	doneErr    error
 	consumeErr map[int]error
 	seen       map[string]bool
+	seenErr    error
+	markErr    error
+	validators domain.Validators
 
 	mu        sync.Mutex
 	log       []string
@@ -33,6 +38,8 @@ type fakeFetch struct {
 	saved     *domain.Validators
 	nextFetch time.Time
 	consumed  []int
+	extended  int
+	sent      domain.Validators // what the feed was asked with
 }
 
 func (f *fakeFetch) record(entry string) {
@@ -62,17 +69,20 @@ func (f *fakeFetch) PublishArticle(_ context.Context, article domain.Article) er
 }
 
 func (f *fakeFetch) IsSeen(_ context.Context, articleID string) (bool, error) {
-	return f.seen[articleID], nil
+	return f.seen[articleID], f.seenErr
 }
 
 func (f *fakeFetch) MarkSeen(_ context.Context, articleID string) error {
+	if f.markErr != nil {
+		return f.markErr
+	}
 	f.seen[articleID] = true
 	f.record("mark seen")
 	return nil
 }
 
 func (f *fakeFetch) Validators(context.Context, string) (domain.Validators, error) {
-	return domain.Validators{}, nil
+	return f.validators, nil
 }
 
 func (f *fakeFetch) SaveValidators(_ context.Context, _ string, validators domain.Validators) error {
@@ -87,7 +97,8 @@ func (f *fakeFetch) PostponeFeed(_ context.Context, _ string, until time.Time) e
 	return nil
 }
 
-func (f *fakeFetch) FetchFeed(context.Context, string, domain.Validators) (domain.FetchedFeed, error) {
+func (f *fakeFetch) FetchFeed(_ context.Context, _ string, validators domain.Validators) (domain.FetchedFeed, error) {
+	f.sent = validators
 	return f.feed, f.feedErr
 }
 
@@ -96,7 +107,7 @@ func (f *fakeFetch) FetchPage(_ context.Context, url string) (string, error) {
 	if err := f.pageErrors[url]; err != nil {
 		return "", err
 	}
-	return "text of " + url, nil
+	return pageText(url), nil
 }
 
 func (f *fakeFetch) delivery() domain.Delivery {
@@ -114,15 +125,21 @@ func (f *fakeFetch) delivery() domain.Delivery {
 			Lang:     domain.LanguageFR,
 			Interval: 5 * time.Minute,
 		},
-		InProgress: func(context.Context) error { return nil },
-		Done:       settle("done", f.doneErr),
-		Drop:       settle("drop", nil),
+		InProgress: func(context.Context) error {
+			f.extended++
+			return nil
+		},
+		Done: settle("done", f.doneErr),
+		Drop: settle("drop", nil),
 	}
 }
 
 func (f *fakeFetch) fetcher(partitions ...int) *Fetcher {
 	return NewFetcher(partitions, f, f, f, zap.NewNop())
 }
+
+// pageText is long enough to pass for an article.
+func pageText(url string) string { return "text of " + url + strings.Repeat(" word", 100) }
 
 func articleURL(n int) string { return fmt.Sprintf("https://example.com/%d", n) }
 
@@ -212,6 +229,19 @@ func TestFetcherHandle(t *testing.T) {
 			setup:     func(f *fakeFetch) { f.publishErr = down },
 			wantDelay: retry,
 		},
+		{
+			name:      "seen cannot be read",
+			urls:      articleURLs(1, 2),
+			setup:     func(f *fakeFetch) { f.seenErr = down },
+			wantDelay: retry,
+		},
+		{
+			name:          "seen cannot be written",
+			urls:          articleURLs(1, 2),
+			setup:         func(f *fakeFetch) { f.markErr = down },
+			wantPublished: articleURLs(1, 1),
+			wantDelay:     retry,
+		},
 		{name: "feed gone", setup: func(f *fakeFetch) {
 			f.feedErr = gone
 			f.feed = domain.FetchedFeed{}
@@ -231,7 +261,7 @@ func TestFetcherHandle(t *testing.T) {
 			var published []string
 			for _, article := range fake.published {
 				published = append(published, article.URL)
-				assert.True(t, fake.seen[article.ID], "%s is marked seen", article.URL)
+				assert.Equal(t, fake.markErr == nil, fake.seen[article.ID], "%s is marked seen", article.URL)
 			}
 			assert.Equal(t, tt.wantPublished, published)
 			assert.Equal(t, tt.wantSaved, fake.saved != nil, "validators saved")
@@ -255,8 +285,13 @@ func TestFetcherArticle(t *testing.T) {
 		PublishedAt: published,
 	}}
 
+	fake.validators = domain.Validators{ETag: "v1"}
+
 	fake.fetcher().handle(t.Context(), fake.delivery())
 
+	assert.Equal(t, fake.validators, fake.sent, "conditional GET")
+	assert.Equal(t, 2, fake.extended, "the job is extended before the feed and before the article")
+	assert.Equal(t, []string{"https://example.com/a"}, fake.pages, "the page is asked without tracking")
 	require.Len(t, fake.published, 1)
 	article := fake.published[0]
 	assert.WithinDuration(t, time.Now(), article.FetchedAt, 5*time.Second)
@@ -266,11 +301,28 @@ func TestFetcherArticle(t *testing.T) {
 		URL:         "https://example.com/a",
 		Title:       "Titre",
 		Summary:     "Résumé",
-		Text:        "text of https://Example.com/a?utm_source=rss",
+		Text:        pageText("https://example.com/a"),
 		Source:      "Le Monde",
 		Lang:        domain.LanguageFR,
 		PublishedAt: published,
 	}, article)
+}
+
+type shortPage struct{ *fakeFetch }
+
+func (s shortPage) FetchPage(context.Context, string) (string, error) {
+	return "Please enable JavaScript.", nil
+}
+
+func TestFetcherIgnoresShortText(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	fake := newFakeFetch(articleURL(1))
+
+	NewFetcher(nil, fake, fake, shortPage{fake}, zap.New(core)).handle(t.Context(), fake.delivery())
+
+	require.Len(t, fake.published, 1)
+	assert.Empty(t, fake.published[0].Text, "the feed summary is all we have")
+	assert.Equal(t, 1, logs.FilterMessage("no text extracted, publishing the feed summary").Len())
 }
 
 func TestFetcherSettlesInOrder(t *testing.T) {

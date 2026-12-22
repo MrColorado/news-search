@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func reply(status int, contentType string, body string) http.HandlerFunc {
 func TestFetchFeed(t *testing.T) {
 	const rss = `<rss version="2.0"><channel><title>News</title>
 <item><title>Titre</title><link>https://example.com/a</link>
-<description>&lt;p&gt;Un &lt;b&gt;résumé&lt;/b&gt;.&lt;/p&gt;</description>
+<description>&lt;p&gt;Un &lt;b&gt;résumé&lt;/b&gt;.&lt;/p&gt;&lt;p&gt;Suite&lt;/p&gt;&lt;style&gt;p{}&lt;/style&gt;&lt;ul&gt;&lt;li&gt;et&lt;/li&gt;&lt;li&gt;fin&lt;/li&gt;&lt;/ul&gt;</description>
 <pubDate>Tue, 22 Dec 2026 09:00:00 GMT</pubDate></item></channel></rss>`
 
 	feed := func(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +119,7 @@ func TestFetchFeed(t *testing.T) {
 					Items: []domain.FeedItem{{
 						URL:         "https://example.com/a",
 						Title:       "Titre",
-						Summary:     "Un résumé.",
+						Summary:     "Un résumé. Suite et fin",
 						PublishedAt: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC),
 					}},
 					Validators: domain.Validators{ETag: testETag, LastModified: testLastModified},
@@ -164,6 +165,14 @@ func TestFetchPage(t *testing.T) {
 		},
 		{name: "forbidden", handler: reply(http.StatusForbidden, "text/plain", ""), wantErr: domain.ErrRefused},
 		{name: "gone", handler: reply(http.StatusNotFound, "text/plain", ""), wantErr: domain.ErrPermanent},
+		{
+			name:    "disallowed despite malformed lines",
+			handler: reply(http.StatusOK, "text/html", page(sentence)),
+			robots: reply(http.StatusOK, "text/plain",
+				"\ufeffDisallow: /x\nUser-agent: *\nCrawl-delay: ten\nDisallow: /a # comment"),
+			wantErr:     domain.ErrRefused,
+			unrequested: true,
+		},
 		{
 			name:        "robots.txt unavailable",
 			handler:     reply(http.StatusOK, "text/html", page(sentence)),
@@ -247,6 +256,54 @@ func TestWebRefusesAddress(t *testing.T) {
 
 	assert.ErrorIs(t, err, domain.ErrPermanent)
 	assert.False(t, requested)
+}
+
+func TestWebRedirects(t *testing.T) {
+	redirect := func(target string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target, http.StatusFound) }
+	}
+
+	tests := []struct {
+		name    string
+		target  string
+		wantErr error
+	}{
+		{name: "to a disallowed page", target: "/private", wantErr: domain.ErrRefused},
+		{name: "loop", target: "/a", wantErr: domain.ErrPermanent},
+		{name: "to an unsupported scheme", target: "ftp://example.com/a", wantErr: domain.ErrPermanent},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requested := false
+			server := serve(t, map[string]http.HandlerFunc{
+				"/robots.txt": reply(http.StatusOK, "text/plain", "User-agent: *\nDisallow: /private"),
+				"/a":          redirect(tt.target),
+				"/private":    func(http.ResponseWriter, *http.Request) { requested = true },
+			})
+
+			_, err := repository.NewWeb(&fakeHosts{}, anyAddress).FetchPage(t.Context(), server.URL+"/a")
+
+			assert.ErrorIs(t, err, tt.wantErr)
+			assert.False(t, requested)
+		})
+	}
+}
+
+func TestWebCachesRobots(t *testing.T) {
+	var robots atomic.Int32
+	server := serve(t, map[string]http.HandlerFunc{
+		"/robots.txt": func(http.ResponseWriter, *http.Request) { robots.Add(1) },
+		"/a":          reply(http.StatusOK, "text/html", page("Text.")),
+	})
+	web := repository.NewWeb(&fakeHosts{}, anyAddress)
+
+	for range 2 {
+		_, err := web.FetchPage(t.Context(), server.URL+"/a")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, int32(1), robots.Load())
 }
 
 // webResponseTimes returns the count and total seconds of the requests recorded under these labels.

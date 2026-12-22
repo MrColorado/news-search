@@ -5,11 +5,16 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
 
-const trackingPrefix = "utm_"
+// Parameters that only say where the reader comes from. Some sites forbid them in robots.txt.
+var (
+	trackingPrefixes = []string{"utm_", "at_"}
+	trackingNames    = []string{"traffic_source", "fbclid"}
+)
 
 type Article struct {
 	ID          string
@@ -37,14 +42,23 @@ func CanonicalURL(rawURL string) (string, error) {
 	parsed.Fragment = ""
 	parsed.RawFragment = ""
 
-	query := parsed.Query()
-	for name := range query {
-		if strings.HasPrefix(name, trackingPrefix) {
-			query.Del(name)
+	parsed.RawQuery = withoutTracking(parsed.RawQuery)
+	return parsed.String(), nil
+}
+
+// withoutTracking keeps the other parameters as they are written: re-encoding them could
+// reorder or lose some.
+func withoutTracking(query string) string {
+	var kept []string
+	for parameter := range strings.SplitSeq(query, "&") {
+		name, _, _ := strings.Cut(parameter, "=")
+		tracking := slices.Contains(trackingNames, name) ||
+			slices.ContainsFunc(trackingPrefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+		if !tracking {
+			kept = append(kept, parameter)
 		}
 	}
-	parsed.RawQuery = query.Encode()
-	return parsed.String(), nil
+	return strings.Join(kept, "&")
 }
 
 func ArticleID(canonicalURL string) string {
